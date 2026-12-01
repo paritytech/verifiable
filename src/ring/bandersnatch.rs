@@ -326,6 +326,44 @@ mod tests {
 		let (first, second) = (prove(), prove());
 		assert_ne!(first, second);
 	}
+
+	// A downstream prover hedges its key with the re-exported `ark_vrf`, so the
+	// hedge must reach the Pedersen proof. Without it, two proofs with no
+	// contexts on one message have the same key commitment `Yb`, and anybody
+	// can link them to one member.
+	#[test]
+	fn hedged_secret_unlinkable_empty_context_proofs() {
+		let domain_size = RingDomainSize::Domain11;
+		let secret = BandersnatchVrfVerifiable::new_secret([42; 32]);
+		let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
+		let key_commitment = |secret: &ark_vrf::SecretKey<BandersnatchSha512Ell2>| {
+			let commitment =
+				BandersnatchVrfVerifiable::open(domain_size, &member, [member].into_iter())
+					.unwrap();
+			let (proof, _) =
+				BandersnatchVrfVerifiable::create_multi_context(commitment, secret, &[], b"msg")
+					.unwrap();
+			let signature =
+				crate::ring::RingVrfSignature::<BandersnatchSha512Ell2>::deserialize_compressed(
+					proof.as_slice(),
+				)
+				.unwrap();
+			let mut ring_proof = Vec::new();
+			signature
+				.proof
+				.serialize_compressed(&mut ring_proof)
+				.unwrap();
+			// A ring proof encoding starts with its Pedersen proof.
+			ark_vrf::pedersen::Proof::<BandersnatchSha512Ell2>::deserialize_compressed(
+				ring_proof.as_slice(),
+			)
+			.unwrap()
+			.key_commitment()
+		};
+		assert_eq!(key_commitment(&secret), key_commitment(&secret));
+		let hedged = secret.with_hedged_nonce();
+		assert_ne!(key_commitment(&hedged), key_commitment(&hedged));
+	}
 }
 
 #[cfg(test)]

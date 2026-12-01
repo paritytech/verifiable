@@ -1,6 +1,6 @@
 [package]
 name = "verifiable"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 description = "Interface for cryptographic proof of membership of a set with known members"
 authors = ["Parity Technologies <admin@parity.io>"]
@@ -62,6 +62,7 @@ std = [
     "ark-scale/std",
     "ark-vrf/std",
     "ark-vrf/parallel",
+    "ark-vrf/hedged-nonce",
     "sha2?/std",
 ]
 # Include ring builder params binary data for building ring commitments.
@@ -84,6 +85,7 @@ secret-split = ["ark-vrf/secret-split"]
 # time, never at run time.
 no-std-prover = [
     "prover",
+    "ark-vrf/hedged-nonce",
     "getrandom_or_panic/getrandom",
     "getrandom/custom",
 ]

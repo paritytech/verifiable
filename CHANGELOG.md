@@ -2,13 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.4.2] - Unreleased
+## [0.5.0] - 2026-12-01
 
 ### Security
+- **ark-vrf bumped to 0.7.0** ([#72](https://github.com/paritytech/verifiable/pull/72)).
+  With ark-vrf 0.6, a member who chooses its key after it fixes the contexts and the message of
+  a multi-context proof can prove aliases that are not its own. ark-vrf 0.7 derives the
+  delinearization scalars after the key commitment, so the key is fixed before them.
+  Proofs with two or more contexts change: 0.5.0 rejects them from 0.4.x, and 0.4.x rejects
+  them from 0.5.0. With the same key, contexts and message, a 0.4.x proof and a 0.5.0 proof
+  use the same nonces with different challenges, so the two proofs disclose the secret key.
+  To prove such a message again, use a new key or a hedged key (see Added).
 - **Bounded memory in batch validation** ([#71](https://github.com/paritytech/verifiable/pull/71)).
   `batch_validate_per_item` kept one ring verifier (~8.6 MiB at `Domain16`) alive per ring
   change, so items that alternate rings made memory grow with the batch. Now one verifier is
   alive at a time, and items are processed in ring order, so each ring's verifier is built once.
+
+### Added
+- **Hedged nonces** ([#72](https://github.com/paritytech/verifiable/pull/72)).
+  The `std` and `no-std-prover` features enable `ark-vrf/hedged-nonce`, so a prover can call
+  `ark_vrf::SecretKey::with_hedged_nonce`. The nonces of a hedged key also take 32 bytes of
+  system randomness: two proofs with no contexts on one message are not linkable, and the key
+  disclosure above does not apply. The flag is not part of the key encoding, so hedge a
+  decoded key again.
 
 ## [0.4.1] - 2026-10-23
 
