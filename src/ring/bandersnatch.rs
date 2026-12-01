@@ -1558,7 +1558,7 @@ mod builder_tests {
 		// in the no_std deterministic configuration, and is irrelevant to the
 		// property under test.
 		let prover_key = attacker_setup.prover_key(&pks).unwrap();
-		let ring_prover = ark_vrf::ring::RingContext::<S>::new_without_blinding(ring_size)
+		let ring_prover = ark_vrf::ring::RingContext::<S>::new_insecure(ring_size)
 			.into_ring_prover(prover_key, prover_idx);
 		let input_msg = [<S as RingSuiteExt>::VRF_INPUT_DOMAIN, context].concat();
 		let input = ark_vrf::Input::<S>::new(&input_msg).unwrap();

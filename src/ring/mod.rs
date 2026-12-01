@@ -850,7 +850,7 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 	fn member_from_secret(secret: &Self::Secret) -> Self::Member {
 		let mut bytes = S::PublicKeyBytes::ZERO;
 		secret
-			.public()
+			.public_key()
 			.serialize_compressed(bytes.as_mut())
 			.expect("fixed-size buffer is large enough");
 		bytes
