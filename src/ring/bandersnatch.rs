@@ -111,7 +111,7 @@ impl RingSuiteExt for ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2 {
 mod tests {
 	use ark_scale::MaxEncodedLen;
 	use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
-	use ark_vrf::{PublicKey, SecretKey, ring::SrsLookup};
+	use ark_vrf::{PublicKey, ring::SrsLookup};
 
 	use super::*;
 	use crate::{GenerateVerifiable, ring::ring_signature_size};
@@ -308,7 +308,8 @@ mod tests {
 	// the witness, so the ring member index becomes recoverable from public data
 	// while the proof still verifies (SRLabs finding #710). A compile-time guard
 	// cannot see an upstream regression (e.g. ring-proof disabling blinding
-	// again); this test does.
+	// again); this test does. The hedged nonces also change the Pedersen proof,
+	// so the check skips it.
 	#[test]
 	fn ring_proof_blinding_regression() {
 		let domain_size = RingDomainSize::Domain11;
@@ -323,45 +324,38 @@ mod tests {
 				.0
 		};
 		let (first, second) = (prove(), prove());
-		assert_ne!(first, second);
+		assert_ne!(
+			split_proof(first.as_slice()).1,
+			split_proof(second.as_slice()).1
+		);
 	}
 
-	// A downstream prover hedges its key with the re-exported `ark_vrf`, so the
-	// hedge must reach the Pedersen proof. Without it, two proofs with no
-	// contexts on one message have the same key commitment `Yb`, and anybody
-	// can link them to one member.
+	// Two proofs with no contexts carry no alias. If they have the same key
+	// commitment `Yb`, anybody can link them to one member. A key from
+	// `new_secret` or from decode is not hedged, so the prover must hedge it.
 	#[test]
-	fn hedged_secret_unlinkable_empty_context_proofs() {
+	fn empty_context_proofs_unlinkable() {
 		let domain_size = RingDomainSize::Domain11;
 		let secret = BandersnatchVrfVerifiable::new_secret([42; 32]);
 		let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
-		let key_commitment = |secret: &SecretKey<BandersnatchSha512Ell2>| {
+		let key_commitment = || {
 			let commitment =
 				BandersnatchVrfVerifiable::open(domain_size, &member, [member].into_iter())
 					.unwrap();
 			let (proof, _) =
-				BandersnatchVrfVerifiable::create_multi_context(commitment, secret, &[], b"msg")
+				BandersnatchVrfVerifiable::create_multi_context(commitment, &secret, &[], b"msg")
 					.unwrap();
-			let signature =
-				crate::ring::RingVrfSignature::<BandersnatchSha512Ell2>::deserialize_compressed(
-					proof.as_slice(),
-				)
-				.unwrap();
-			let mut ring_proof = Vec::new();
-			signature
-				.proof
-				.serialize_compressed(&mut ring_proof)
-				.unwrap();
-			// A ring proof encoding starts with its Pedersen proof.
-			ark_vrf::pedersen::Proof::<BandersnatchSha512Ell2>::deserialize_compressed(
-				ring_proof.as_slice(),
-			)
-			.unwrap()
-			.key_commitment()
+			split_proof(proof.as_slice()).0.key_commitment()
 		};
-		assert_eq!(key_commitment(&secret), key_commitment(&secret));
-		let hedged = secret.with_hedged_nonce();
-		assert_ne!(key_commitment(&hedged), key_commitment(&hedged));
+		assert_ne!(key_commitment(), key_commitment());
+	}
+
+	// A proof encoding starts with the Pedersen proof. The rest is the PLONK ring
+	// proof and the outputs.
+	fn split_proof(proof: &[u8]) -> (ark_vrf::pedersen::Proof<BandersnatchSha512Ell2>, &[u8]) {
+		let mut rest = proof;
+		let pedersen_proof = ark_vrf::pedersen::Proof::deserialize_compressed(&mut rest).unwrap();
+		(pedersen_proof, rest)
 	}
 }
 

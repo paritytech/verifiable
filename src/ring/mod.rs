@@ -787,6 +787,9 @@ fn accumulate_item<'a, S: RingSuiteExt>(
 /// Generic ring VRF implementation parameterized over the ring suite.
 ///
 /// The curve params provider is obtained from `S::CurveParams`.
+///
+/// Ring proofs hedge the nonces of the prover key with system randomness, so two proofs with no
+/// contexts on one message are not linkable. The caller does not have to hedge the key.
 pub struct RingVrfVerifiable<S: RingSuiteExt>(PhantomData<S>);
 
 impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
@@ -1009,7 +1012,10 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 			})
 			.collect();
 
-		let proof = secret.prove_ring(ios, message, &ring_prover);
+		// Keys from `new_secret` and from decode are not hedged. With deterministic nonces,
+		// proofs with no contexts on one message have the same key commitment.
+		let hedged_secret = secret.clone().with_hedged_nonce();
+		let proof = hedged_secret.prove_ring(ios, message, &ring_prover);
 
 		let signature = RingVrfSignature::<S> {
 			outputs: RingVrfOutputs(outputs),
