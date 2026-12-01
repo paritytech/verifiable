@@ -790,6 +790,8 @@ fn accumulate_item<'a, S: RingSuiteExt>(
 ///
 /// Ring proofs hedge the nonces of the prover key with system randomness, so two proofs with no
 /// contexts on one message are not linkable. The caller does not have to hedge the key.
+/// With the `prover` feature, plain signatures also hedge their nonces. Without it, there is
+/// no random source, and plain signatures are deterministic.
 pub struct RingVrfVerifiable<S: RingSuiteExt>(PhantomData<S>);
 
 impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
@@ -1044,6 +1046,9 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 	}
 
 	fn sign(secret: &Self::Secret, message: &[u8]) -> Result<Self::Signature, Error> {
+		// Verifier-only builds have no random source, so their signatures stay deterministic.
+		#[cfg(feature = "prover")]
+		let secret = &secret.clone().with_hedged_nonce();
 		let proof = secret.prove_thin([], message);
 		let signature = PlainSignature::<S> { proof };
 		let mut raw = S::SignatureBytes::ZERO;

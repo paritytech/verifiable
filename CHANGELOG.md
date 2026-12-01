@@ -17,7 +17,9 @@ All notable changes to this project will be documented in this file.
   Ring proofs hedge the nonces of the prover key with 32 bytes of system randomness, from the
   same source as the zero-knowledge blinding. Before, two proofs of one key with no contexts
   on one message had the same Pedersen proof, so anybody could link them to one member. The
-  caller does not have to hedge the key.
+  caller does not have to hedge the key. With the `prover` feature, plain signatures also
+  hedge their nonces: a fault in the signer no longer gives two signatures with one nonce and
+  two challenges. Verifier-only builds sign with deterministic nonces.
 - **Bounded memory in batch validation** ([#71](https://github.com/paritytech/verifiable/pull/71)).
   `batch_validate_per_item` kept one ring verifier (~8.6 MiB at `Domain16`) alive per ring
   change, so items that alternate rings made memory grow with the batch. Now one verifier is

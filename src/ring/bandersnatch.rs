@@ -147,6 +147,18 @@ mod tests {
 		assert!(res);
 	}
 
+	// A deterministic signature has one nonce for one key and message. A fault in
+	// the signer, or a later change of the challenge, then gives two signatures
+	// with one nonce and two challenges, and they disclose the key. A prover build
+	// has a random source, so it hedges the nonce.
+	#[cfg(feature = "prover")]
+	#[test]
+	fn plain_signature_nonce_hedged() {
+		let secret = BandersnatchVrfVerifiable::new_secret([0; 32]);
+		let sign = || BandersnatchVrfVerifiable::sign(&secret, b"msg").unwrap();
+		assert_ne!(sign(), sign());
+	}
+
 	#[test]
 	fn test_is_member_valid_invalid() {
 		let invalid_member = [0u8; 32];
