@@ -111,7 +111,7 @@ impl RingSuiteExt for ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2 {
 mod tests {
 	use ark_scale::MaxEncodedLen;
 	use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
-	use ark_vrf::ring::SrsLookup;
+	use ark_vrf::{PublicKey, SecretKey, ring::SrsLookup};
 
 	use super::*;
 	use crate::{GenerateVerifiable, ring::ring_signature_size};
@@ -184,8 +184,7 @@ mod tests {
 		let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
 		let internal =
-			ark_vrf::PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref())
-				.unwrap();
+			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
 		assert_eq!(internal.compressed_size(), S::PUBLIC_KEY_SIZE);
 
 		// MEMBERS_SET_SIZE (uncompressed, TRUSTED_SOURCE encoding)
@@ -336,7 +335,7 @@ mod tests {
 		let domain_size = RingDomainSize::Domain11;
 		let secret = BandersnatchVrfVerifiable::new_secret([42; 32]);
 		let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
-		let key_commitment = |secret: &ark_vrf::SecretKey<BandersnatchSha512Ell2>| {
+		let key_commitment = |secret: &SecretKey<BandersnatchSha512Ell2>| {
 			let commitment =
 				BandersnatchVrfVerifiable::open(domain_size, &member, [member].into_iter())
 					.unwrap();
@@ -373,7 +372,7 @@ mod builder_tests {
 	use super::*;
 	use ark_scale::MaxEncodedLen;
 	use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
-	use ark_vrf::{ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2};
+	use ark_vrf::{PublicKey, ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2};
 	use parity_scale_codec::{Decode, Encode};
 
 	use tests::{
@@ -510,8 +509,7 @@ mod builder_tests {
 		let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
 		let internal =
-			ark_vrf::PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref())
-				.unwrap();
+			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
 		assert_eq!(
 			internal.compressed_size(),
 			<BandersnatchSha512Ell2 as RingSuiteExt>::PUBLIC_KEY_SIZE

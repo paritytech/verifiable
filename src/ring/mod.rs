@@ -5,7 +5,7 @@ pub use ark_vrf;
 
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
 use ark_vrf::{
-	CanonicalDeserializeExact, IoPair, PublicKey,
+	CanonicalDeserializeExact, IoPair, PublicKey, SecretKey,
 	ring::{RingContext, RingSuite},
 };
 use bounded_collections::{BoundedVec, Get};
@@ -790,7 +790,7 @@ fn accumulate_item<'a, S: RingSuiteExt>(
 pub struct RingVrfVerifiable<S: RingSuiteExt>(PhantomData<S>);
 
 impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
-	type Secret = ark_vrf::SecretKey<S>;
+	type Secret = SecretKey<S>;
 	type Commitment = ProverState<S>;
 	type Members = MembersCommitment<S>;
 	type Intermediate = MembersSet<S>;
