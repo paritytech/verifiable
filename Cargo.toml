@@ -91,6 +91,3 @@ no-std-prover = [
 # of `GenerateVerifiable`. Intended as a test double for downstream crates
 # that exercise code consuming the trait without the ring-VRF machinery.
 mock = ["sha2"]
-
-[patch.crates-io]
-ark-vrf = { path = "/mnt/ssd/develop/crypto/ark-vrf" }
