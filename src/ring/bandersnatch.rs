@@ -111,7 +111,7 @@ impl RingSuiteExt for ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2 {
 mod tests {
 	use ark_scale::MaxEncodedLen;
 	use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
-	use ark_vrf::ring::SrsLookup;
+	use ark_vrf::{PublicKey, ring::SrsLookup};
 
 	use super::*;
 	use crate::{GenerateVerifiable, ring::ring_signature_size};
@@ -145,6 +145,18 @@ mod tests {
 		let signature = BandersnatchVrfVerifiable::sign(&secret, msg).unwrap();
 		let res = BandersnatchVrfVerifiable::verify_signature(&signature, msg, &public);
 		assert!(res);
+	}
+
+	// A deterministic signature has one nonce for one key and message. A fault in
+	// the signer, or a later change of the challenge, then gives two signatures
+	// with one nonce and two challenges, and they disclose the key. A prover build
+	// has a random source, so it hedges the nonce.
+	#[cfg(feature = "prover")]
+	#[test]
+	fn plain_signature_nonce_hedged() {
+		let secret = BandersnatchVrfVerifiable::new_secret([0; 32]);
+		let sign = || BandersnatchVrfVerifiable::sign(&secret, b"msg").unwrap();
+		assert_ne!(sign(), sign());
 	}
 
 	#[test]
@@ -183,10 +195,8 @@ mod tests {
 		// PUBLIC_KEY_SIZE
 		let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
-		let internal = crate::ring::PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(
-			public.as_ref(),
-		)
-		.unwrap();
+		let internal =
+			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
 		assert_eq!(internal.compressed_size(), S::PUBLIC_KEY_SIZE);
 
 		// MEMBERS_SET_SIZE (uncompressed, TRUSTED_SOURCE encoding)
@@ -310,7 +320,8 @@ mod tests {
 	// the witness, so the ring member index becomes recoverable from public data
 	// while the proof still verifies (SRLabs finding #710). A compile-time guard
 	// cannot see an upstream regression (e.g. ring-proof disabling blinding
-	// again); this test does.
+	// again); this test does. The hedged nonces also change the Pedersen proof,
+	// so the check skips it.
 	#[test]
 	fn ring_proof_blinding_regression() {
 		let domain_size = RingDomainSize::Domain11;
@@ -325,7 +336,38 @@ mod tests {
 				.0
 		};
 		let (first, second) = (prove(), prove());
-		assert_ne!(first, second);
+		assert_ne!(
+			split_proof(first.as_slice()).1,
+			split_proof(second.as_slice()).1
+		);
+	}
+
+	// Two proofs with no contexts carry no alias. If they have the same key
+	// commitment `Yb`, anybody can link them to one member. A key from
+	// `new_secret` or from decode is not hedged, so the prover must hedge it.
+	#[test]
+	fn empty_context_proofs_unlinkable() {
+		let domain_size = RingDomainSize::Domain11;
+		let secret = BandersnatchVrfVerifiable::new_secret([42; 32]);
+		let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
+		let key_commitment = || {
+			let commitment =
+				BandersnatchVrfVerifiable::open(domain_size, &member, [member].into_iter())
+					.unwrap();
+			let (proof, _) =
+				BandersnatchVrfVerifiable::create_multi_context(commitment, &secret, &[], b"msg")
+					.unwrap();
+			split_proof(proof.as_slice()).0.key_commitment()
+		};
+		assert_ne!(key_commitment(), key_commitment());
+	}
+
+	// A proof encoding starts with the Pedersen proof. The rest is the PLONK ring
+	// proof and the outputs.
+	fn split_proof(proof: &[u8]) -> (ark_vrf::pedersen::Proof<BandersnatchSha512Ell2>, &[u8]) {
+		let mut rest = proof;
+		let pedersen_proof = ark_vrf::pedersen::Proof::deserialize_compressed(&mut rest).unwrap();
+		(pedersen_proof, rest)
 	}
 }
 
@@ -336,7 +378,7 @@ mod builder_tests {
 	use super::*;
 	use ark_scale::MaxEncodedLen;
 	use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
-	use ark_vrf::{ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2};
+	use ark_vrf::{PublicKey, ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2};
 	use parity_scale_codec::{Decode, Encode};
 
 	use tests::{
@@ -472,10 +514,8 @@ mod builder_tests {
 	test_for_all_domains!(check_precomputed_size, |domain_size| {
 		let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
-		let internal = crate::ring::PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(
-			public.as_ref(),
-		)
-		.unwrap();
+		let internal =
+			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
 		assert_eq!(
 			internal.compressed_size(),
 			<BandersnatchSha512Ell2 as RingSuiteExt>::PUBLIC_KEY_SIZE
@@ -1560,12 +1600,12 @@ mod builder_tests {
 		// in the no_std deterministic configuration, and is irrelevant to the
 		// property under test.
 		let prover_key = attacker_setup.prover_key(&pks).unwrap();
-		let ring_prover = ark_vrf::ring::RingContext::<S>::new_without_blinding(ring_size)
+		let ring_prover = ark_vrf::ring::RingContext::<S>::new_insecure(ring_size)
 			.into_ring_prover(prover_key, prover_idx);
 		let input_msg = [<S as RingSuiteExt>::VRF_INPUT_DOMAIN, context].concat();
 		let input = ark_vrf::Input::<S>::new(&input_msg).unwrap();
 		let output = secrets[prover_idx].output(input);
-		let io = ark_vrf::VrfIo { input, output };
+		let io = ark_vrf::IoPair { input, output };
 		let ring_proof = secrets[prover_idx].prove_ring([io], message, &ring_prover);
 
 		let mut outputs = crate::ContextVec::new();

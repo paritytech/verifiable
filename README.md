@@ -43,6 +43,12 @@ via [`ark-vrf`](https://github.com/davxy/ark-vrf):
 Ring capacity is configured via `RingDomainSize` (2^11, 2^12, or 2^16),
 supporting up to 16127 members.
 
+Ring proofs hedge the nonces of the prover key with system randomness, so two
+proofs with no contexts on one message are not linkable. The caller does not
+have to hedge the key. With the `prover` feature, plain signatures also hedge
+their nonces. Verifier-only builds have no random source, so their plain
+signatures are deterministic.
+
 ## Features
 
 | Feature | Description |

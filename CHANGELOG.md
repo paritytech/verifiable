@@ -2,9 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.4.2] - Unreleased
+## [0.5.0] - 2026-12-01
 
 ### Security
+- **ark-vrf bumped to 0.7.0** ([#72](https://github.com/paritytech/verifiable/pull/72)).
+  With ark-vrf 0.6, a member who chooses its key after it fixes the contexts and the message of
+  a multi-context proof can prove aliases that are not its own. ark-vrf 0.7 derives the
+  delinearization scalars after the key commitment, so the key is fixed before them.
+  Proofs with two or more contexts change: 0.5.0 rejects them from 0.4.x, and 0.4.x rejects
+  them from 0.5.0. Without the hedged nonces below, a 0.4.x proof and a 0.5.0 proof with the
+  same key, contexts and message would use the same nonces with different challenges, and the
+  two proofs would disclose the secret key.
+- **Hedged nonces** ([#72](https://github.com/paritytech/verifiable/pull/72)).
+  Ring proofs hedge the nonces of the prover key with 32 bytes of system randomness, from the
+  same source as the zero-knowledge blinding. Before, two proofs of one key with no contexts
+  on one message had the same Pedersen proof, so anybody could link them to one member. The
+  caller does not have to hedge the key. With the `prover` feature, plain signatures also
+  hedge their nonces: a fault in the signer no longer gives two signatures with one nonce and
+  two challenges. Verifier-only builds sign with deterministic nonces.
 - **Bounded memory in batch validation** ([#71](https://github.com/paritytech/verifiable/pull/71)).
   `batch_validate_per_item` kept one ring verifier (~8.6 MiB at `Domain16`) alive per ring
   change, so items that alternate rings made memory grow with the batch. Now one verifier is

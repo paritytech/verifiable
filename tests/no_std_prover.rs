@@ -10,8 +10,8 @@
 //!
 //! - the module links (a missing randomness source is a link error),
 //! - proof creation completes in wasm (no trap, i.e. no runtime panic),
-//! - two proofs over identical inputs differ (blinding is active in
-//!   `no_std`, the SRLabs finding #710 property),
+//! - the PLONK parts of two proofs over identical inputs differ (blinding is
+//!   active in `no_std`, the SRLabs finding #710 property),
 //! - both proofs validate on the host and bind to the expected alias.
 //!
 //! Runs in the no-std-prover test configuration (see `[[test]]` in
@@ -23,7 +23,10 @@ use verifiable::{
 	GenerateVerifiable,
 	ring::{
 		RingDomainSize, StaticChunk,
-		ark_vrf::{ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2},
+		ark_vrf::{
+			pedersen::Proof as PedersenProof, reexports::ark_serialize::CanonicalDeserialize,
+			ring::SrsLookup, suites::bandersnatch::BandersnatchSha512Ell2,
+		},
 		bandersnatch::BandersnatchVrfVerifiable,
 		ring_verifier_builder_params,
 	},
@@ -108,13 +111,26 @@ fn members_commitment_for(
 	BandersnatchVrfVerifiable::finish_members(inter)
 }
 
+/// A proof encoding starts with the Pedersen proof. The rest is the PLONK ring
+/// proof and the outputs.
+fn without_pedersen_proof(proof: &[u8]) -> &[u8] {
+	let mut rest = proof;
+	PedersenProof::<BandersnatchSha512Ell2>::deserialize_compressed(&mut rest)
+		.expect("proof starts with a Pedersen proof");
+	rest
+}
+
 #[test]
 fn no_std_wasm_prover_creates_valid_blinded_proofs() {
 	let wasm = build_fixture();
 	let proofs = run_wasm_prover(&wasm, 2);
 
-	// Identical inputs, different bytes: blinding is active in no_std.
-	assert_ne!(proofs[0], proofs[1]);
+	// Identical inputs, different PLONK proofs: blinding is active in no_std.
+	// The hedged nonces also change the Pedersen proof, so the check skips it.
+	assert_ne!(
+		without_pedersen_proof(&proofs[0]),
+		without_pedersen_proof(&proofs[1])
+	);
 
 	let secret = BandersnatchVrfVerifiable::new_secret(ENTROPY);
 	let member = BandersnatchVrfVerifiable::member_from_secret(&secret);

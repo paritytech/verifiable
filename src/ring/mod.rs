@@ -5,7 +5,7 @@ pub use ark_vrf;
 
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
 use ark_vrf::{
-	CanonicalDeserializeExact, VrfIo,
+	CanonicalDeserializeExact, IoPair, PublicKey, SecretKey,
 	ring::{RingContext, RingSuite},
 };
 use bounded_collections::{BoundedVec, Get};
@@ -446,8 +446,6 @@ impl<S: RingSuiteExt> core::fmt::Debug for MembersCommitment<S> {
 	}
 }
 
-pub(crate) type PublicKey<S> = ark_vrf::Public<S>;
-
 /// Decode a member public key.
 ///
 /// Checked deserialization in ark-vrf rejects the identity, which has no affine
@@ -648,7 +646,7 @@ struct BatchEntry<'a, S: RingSuiteExt> {
 	index: usize,
 	config: RingDomainSize,
 	members: &'a MembersCommitment<S>,
-	io: VrfIo<S>,
+	io: IoPair<S>,
 	message: &'a [u8],
 	proof: ark_vrf::ring::Proof<S>,
 }
@@ -765,7 +763,7 @@ fn accumulate_item<'a, S: RingSuiteExt>(
 
 	let input_msg = [S::VRF_INPUT_DOMAIN, context.as_slice()].concat();
 	let input = ark_vrf::Input::<S>::new(&input_msg[..]).expect("H2C can't fail here");
-	let io = VrfIo { input, output };
+	let io = IoPair { input, output };
 
 	let batch_verifier =
 		batch_verifier.get_or_insert_with(|| ark_vrf::ring::BatchVerifier::<S>::new(verifier));
@@ -789,10 +787,15 @@ fn accumulate_item<'a, S: RingSuiteExt>(
 /// Generic ring VRF implementation parameterized over the ring suite.
 ///
 /// The curve params provider is obtained from `S::CurveParams`.
+///
+/// Ring proofs hedge the nonces of the prover key with system randomness, so two proofs with no
+/// contexts on one message are not linkable. The caller does not have to hedge the key.
+/// With the `prover` feature, plain signatures also hedge their nonces. Without it, there is
+/// no random source, and plain signatures are deterministic.
 pub struct RingVrfVerifiable<S: RingSuiteExt>(PhantomData<S>);
 
 impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
-	type Secret = ark_vrf::Secret<S>;
+	type Secret = SecretKey<S>;
 	type Commitment = ProverState<S>;
 	type Members = MembersCommitment<S>;
 	type Intermediate = MembersSet<S>;
@@ -852,7 +855,7 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 	fn member_from_secret(secret: &Self::Secret) -> Self::Member {
 		let mut bytes = S::PublicKeyBytes::ZERO;
 		secret
-			.public()
+			.public_key()
 			.serialize_compressed(bytes.as_mut())
 			.expect("fixed-size buffer is large enough");
 		bytes
@@ -882,7 +885,7 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 				let input_msg = [S::VRF_INPUT_DOMAIN, ctx].concat();
 				let input = ark_vrf::Input::<S>::new(&input_msg[..]).expect("H2C can't fail here");
 
-				let io = VrfIo { input, output };
+				let io = IoPair { input, output };
 				let alias = make_alias(&output);
 
 				(io, alias)
@@ -1002,7 +1005,7 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 				let preout = secret.output(input);
 				let alias = make_alias(&preout);
 
-				let io = VrfIo {
+				let io = IoPair {
 					input,
 					output: preout,
 				};
@@ -1011,7 +1014,10 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 			})
 			.collect();
 
-		let proof = secret.prove_ring(ios, message, &ring_prover);
+		// Keys from `new_secret` and from decode are not hedged. With deterministic nonces,
+		// proofs with no contexts on one message have the same key commitment.
+		let hedged_secret = secret.clone().with_hedged_nonce();
+		let proof = hedged_secret.prove_ring(ios, message, &ring_prover);
 
 		let signature = RingVrfSignature::<S> {
 			outputs: RingVrfOutputs(outputs),
@@ -1040,6 +1046,9 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 	}
 
 	fn sign(secret: &Self::Secret, message: &[u8]) -> Result<Self::Signature, Error> {
+		// Verifier-only builds have no random source, so their signatures stay deterministic.
+		#[cfg(feature = "prover")]
+		let secret = &secret.clone().with_hedged_nonce();
 		let proof = secret.prove_thin([], message);
 		let signature = PlainSignature::<S> { proof };
 		let mut raw = S::SignatureBytes::ZERO;
