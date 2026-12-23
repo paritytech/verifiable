@@ -992,6 +992,12 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 		if commitment.prover_idx >= ring_setup.ring_context().max_ring_size() as u32 {
 			return Err(Error::NotInRing);
 		}
+		// The ring backend panics on a key of another domain.
+		let key_column = &commitment.prover_key.fixed_columns.ring_selector;
+		let domain = &ring_setup.ring_context().piop_params().domain;
+		if key_column.evals.evals.len() != domain.domain_size() {
+			return Err(Error::DecodeError);
+		}
 
 		let ring_prover = ring_setup
 			.ring_context()

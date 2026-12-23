@@ -147,6 +147,29 @@ mod tests {
 		assert!(res);
 	}
 
+	// The positive test passes also if `verify_signature` accepts everything, or if the
+	// signature ignores the message. A signature must hold only for its message and member.
+	#[test]
+	fn signature_binds_to_message_and_member() {
+		let secret = BandersnatchVrfVerifiable::new_secret([0; 32]);
+		let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
+		let other_secret = BandersnatchVrfVerifiable::new_secret([1; 32]);
+		let other_member = BandersnatchVrfVerifiable::member_from_secret(&other_secret);
+		let signature = BandersnatchVrfVerifiable::sign(&secret, b"msg").unwrap();
+		let verify = BandersnatchVrfVerifiable::verify_signature;
+
+		assert!(verify(&signature, b"msg", &member));
+		assert!(!verify(&signature, b"other", &member));
+		assert!(!verify(&signature, b"msg", &other_member));
+		assert!(!verify(&signature, b"msg", &[0; 32]));
+
+		for index in [0, signature.len() - 1] {
+			let mut altered = signature;
+			altered[index] ^= 1;
+			assert!(!verify(&altered, b"msg", &member));
+		}
+	}
+
 	// A deterministic signature has one nonce for one key and message. A fault in
 	// the signer, or a later change of the challenge, then gives two signatures
 	// with one nonce and two challenges, and they disclose the key. A prover build
@@ -1647,6 +1670,365 @@ mod builder_tests {
 			BandersnatchVrfVerifiable::batch_validate_per_item(&batch),
 			vec![Err(crate::Error::VerificationFailed)],
 		);
+	}
+
+	// `validate` reads the first alias of the result, so a proof with no contexts must stop
+	// at the count check: without it, a submitter can panic the verifier. With fewer outputs
+	// than contexts, the caller would get fewer aliases than it asked for.
+	#[test]
+	fn validate_rejects_context_count_mismatch() {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let prove = |contexts: &[&[u8]]| {
+			let commitment = BandersnatchVrfVerifiable::open(
+				domain_size,
+				&member_keys[0],
+				member_keys.iter().copied(),
+			)
+			.unwrap();
+			BandersnatchVrfVerifiable::create_multi_context(
+				commitment,
+				&secrets[0],
+				contexts,
+				b"msg",
+			)
+			.unwrap()
+			.0
+		};
+		let validate = |proof, contexts: &[&[u8]]| {
+			BandersnatchVrfVerifiable::validate_multi_context(
+				domain_size,
+				proof,
+				&members,
+				contexts,
+				b"msg",
+			)
+		};
+		let no_context_proof = prove(&[]);
+		let one_context_proof = prove(&[b"a"]);
+		let two_context_proof = prove(&[b"a", b"b"]);
+
+		for proof in [&no_context_proof, &two_context_proof] {
+			assert_eq!(
+				BandersnatchVrfVerifiable::validate(domain_size, proof, &members, b"a", b"msg"),
+				Err(crate::Error::ContextCountMismatch),
+			);
+		}
+		for contexts in [&[][..], &[b"a".as_slice(), b"b"]] {
+			assert_eq!(
+				validate(&one_context_proof, contexts),
+				Err(crate::Error::ContextCountMismatch),
+			);
+		}
+
+		let batch = [crate::BatchProofItem {
+			proof: no_context_proof,
+			config: domain_size,
+			members: members.clone(),
+			context: b"a".to_vec(),
+			message: b"msg".to_vec(),
+		}];
+		assert_eq!(
+			BandersnatchVrfVerifiable::batch_validate_per_item(&batch),
+			vec![Err(crate::Error::Unsupported)],
+		);
+	}
+
+	// Each alias must belong to the context at its own position, and `is_valid` must compare
+	// the alias of the caller: a valid proof does not make every claimed alias valid.
+	#[test]
+	fn proof_binds_to_contexts_message_and_alias() {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let commitment = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[0],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+
+		let (proof, _) = BandersnatchVrfVerifiable::create_multi_context(
+			commitment.clone(),
+			&secrets[0],
+			&[b"a", b"b"],
+			b"msg",
+		)
+		.unwrap();
+		let validate = |contexts: &[&[u8]], message: &[u8]| {
+			BandersnatchVrfVerifiable::validate_multi_context(
+				domain_size,
+				&proof,
+				&members,
+				contexts,
+				message,
+			)
+		};
+		assert!(validate(&[b"a", b"b"], b"msg").is_ok());
+		assert_eq!(
+			validate(&[b"b", b"a"], b"msg"),
+			Err(crate::Error::VerificationFailed)
+		);
+		assert_eq!(
+			validate(&[b"a", b"b"], b"other"),
+			Err(crate::Error::VerificationFailed)
+		);
+
+		let (proof, alias) =
+			BandersnatchVrfVerifiable::create(commitment, &secrets[0], b"a", b"msg").unwrap();
+		let other_alias = BandersnatchVrfVerifiable::alias_in_context(&secrets[1], b"a").unwrap();
+		let is_valid = |alias| {
+			BandersnatchVrfVerifiable::is_valid(domain_size, &proof, &members, b"a", alias, b"msg")
+		};
+		assert!(is_valid(&alias));
+		assert!(!is_valid(&other_alias));
+	}
+
+	// The limit of 16 contexts is part of the wire format, so the test does not read it from
+	// `MAX_CONTEXTS`. More than 3 contexts also leave the inline storage of `ContextVec`.
+	#[test]
+	fn context_count_limit() {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(1);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let commitment = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[0],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+		let context_bytes: Vec<[u8; 1]> = (0..17).map(|index| [index]).collect();
+		let contexts: Vec<&[u8]> = context_bytes.iter().map(|bytes| &bytes[..]).collect();
+		let create = |contexts: &[&[u8]]| {
+			BandersnatchVrfVerifiable::create_multi_context(
+				commitment.clone(),
+				&secrets[0],
+				contexts,
+				b"msg",
+			)
+		};
+
+		let (proof, aliases) = create(&contexts[..16]).unwrap();
+		assert_eq!(
+			BandersnatchVrfVerifiable::validate_multi_context(
+				domain_size,
+				&proof,
+				&members,
+				&contexts[..16],
+				b"msg",
+			),
+			Ok(aliases)
+		);
+		assert_eq!(create(&contexts), Err(crate::Error::TooManyContexts));
+	}
+
+	// The online device sends the encoded state to an offline signer, so a decoded state must
+	// give the same result as the state from `open`.
+	#[test]
+	fn decoded_prover_state_creates_valid_proof() {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let state = encode_and_decode(
+			&BandersnatchVrfVerifiable::open(
+				domain_size,
+				&member_keys[1],
+				member_keys.iter().copied(),
+			)
+			.unwrap(),
+		);
+
+		let (proof, alias) =
+			BandersnatchVrfVerifiable::create(state, &secrets[1], b"ctx", b"msg").unwrap();
+		assert_eq!(
+			BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg"),
+			Ok(alias)
+		);
+	}
+
+	// `decode` checks only the curve points of a state. The signer does not trust the device
+	// that sent it, so `create` must give an error, not a panic, for a domain that does not
+	// exist, for the domain of another key, and for a position outside the ring.
+	#[test]
+	fn create_rejects_inconsistent_prover_state() {
+		let (secrets, member_keys) = ring_keys(3);
+		let open = |domain_size| {
+			BandersnatchVrfVerifiable::open(
+				domain_size,
+				&member_keys[0],
+				member_keys.iter().copied(),
+			)
+			.unwrap()
+		};
+		let create = |state| {
+			BandersnatchVrfVerifiable::create(
+				encode_and_decode(&state),
+				&secrets[0],
+				b"ctx",
+				b"msg",
+			)
+		};
+
+		let mut unknown_domain = open(RingDomainSize::Domain11);
+		unknown_domain.domain_size = 7;
+		assert_eq!(create(unknown_domain), Err(crate::Error::DecodeError));
+
+		for (key_domain, claimed_domain) in [
+			(RingDomainSize::Domain11, RingDomainSize::Domain12),
+			(RingDomainSize::Domain12, RingDomainSize::Domain11),
+		] {
+			let mut other_domain = open(key_domain);
+			other_domain.domain_size = claimed_domain.value();
+			assert_eq!(create(other_domain), Err(crate::Error::DecodeError));
+		}
+
+		let mut outside_ring = open(RingDomainSize::Domain11);
+		outside_ring.prover_idx =
+			RingDomainSize::Domain11.max_ring_size::<BandersnatchSha512Ell2>() as u32;
+		assert_eq!(create(outside_ring), Err(crate::Error::NotInRing));
+	}
+
+	// Another error or another position would hide from the caller that its key is not in
+	// the ring, and the proof would fail only at the verifier.
+	#[test]
+	fn open_rejects_non_member() {
+		let (_, member_keys) = ring_keys(3);
+		assert!(matches!(
+			BandersnatchVrfVerifiable::open(
+				RingDomainSize::Domain11,
+				&member_keys[2],
+				member_keys[..2].iter().copied(),
+			),
+			Err(crate::Error::NotInRing)
+		));
+	}
+
+	// The chunks come from storage. A store that fails or gives too few chunks must give an
+	// error, not a panic. The caller can try again, so the failed push must not change the set.
+	#[test]
+	fn push_members_reports_lookup_failure() {
+		let domain_size = RingDomainSize::Domain11;
+		let (_, member_keys) = ring_keys(3);
+		let (_, builder_params) = start_members_from_params(domain_size);
+		let get_many = chunk_lookup(&builder_params);
+		let empty_set = BandersnatchVrfVerifiable::start_members(domain_size);
+
+		let mut inter = empty_set.clone();
+		let result = BandersnatchVrfVerifiable::push_members(
+			&mut inter,
+			member_keys.iter().copied(),
+			|_| Err(()),
+		);
+		assert_eq!(result, Err(crate::Error::LookupFailed));
+		assert_eq!(inter, empty_set);
+
+		let result = BandersnatchVrfVerifiable::push_members(
+			&mut inter,
+			member_keys.iter().copied(),
+			|range| get_many(range.start..range.end - 1),
+		);
+		assert_eq!(result, Err(crate::Error::LookupFailed));
+		assert_eq!(inter, empty_set);
+	}
+
+	// The last position is the edge of the ring part of the domain, so its member must be able
+	// to prove. One more member must give `SetFull` and keep the set as it was.
+	#[test]
+	fn ring_capacity_limit() {
+		let domain_size = RingDomainSize::Domain11;
+		let capacity = domain_size.max_ring_size::<BandersnatchSha512Ell2>();
+		let (secrets, member_keys) = ring_keys(capacity + 1);
+		let ring = &member_keys[..capacity];
+		let last = capacity - 1;
+		let (_, builder_params) = start_members_from_params(domain_size);
+		let get_many = chunk_lookup(&builder_params);
+
+		let mut inter = BandersnatchVrfVerifiable::start_members(domain_size);
+		BandersnatchVrfVerifiable::push_members(&mut inter, ring.iter().copied(), get_many)
+			.unwrap();
+		let full_set = inter.clone();
+		assert_eq!(
+			BandersnatchVrfVerifiable::push_members(
+				&mut inter,
+				[member_keys[capacity]].into_iter(),
+				get_many,
+			),
+			Err(crate::Error::SetFull)
+		);
+		assert_eq!(inter, full_set);
+
+		let members = BandersnatchVrfVerifiable::finish_members(inter);
+		let commitment =
+			BandersnatchVrfVerifiable::open(domain_size, &ring[last], ring.iter().copied())
+				.unwrap();
+		let (proof, alias) =
+			BandersnatchVrfVerifiable::create(commitment, &secrets[last], b"ctx", b"msg").unwrap();
+		assert_eq!(
+			BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg"),
+			Ok(alias)
+		);
+	}
+
+	// The trait accepts duplicates and does not remove them. `open` and `push_members` must
+	// agree on this, or a member of such a ring cannot prove.
+	#[test]
+	fn duplicate_member_can_prove() {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(2);
+		let ring = [member_keys[0], member_keys[1], member_keys[1]];
+		let members = build_members(ring.into_iter(), domain_size);
+		let commitment =
+			BandersnatchVrfVerifiable::open(domain_size, &member_keys[1], ring.into_iter())
+				.unwrap();
+		let (proof, alias) =
+			BandersnatchVrfVerifiable::create(commitment, &secrets[1], b"ctx", b"msg").unwrap();
+		assert_eq!(
+			BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg"),
+			Ok(alias)
+		);
+	}
+
+	// A chain stores the set between two pushes, so the number of members in it must survive
+	// the encoding: with a wrong number, the next push overwrites a member.
+	#[test]
+	fn members_set_survives_encoding_between_pushes() {
+		let domain_size = RingDomainSize::Domain11;
+		let (_, member_keys) = ring_keys(3);
+		let (_, builder_params) = start_members_from_params(domain_size);
+		let get_many = chunk_lookup(&builder_params);
+
+		let mut inter = BandersnatchVrfVerifiable::start_members(domain_size);
+		for member in &member_keys {
+			BandersnatchVrfVerifiable::push_members(&mut inter, [*member].into_iter(), get_many)
+				.unwrap();
+			inter = encode_and_decode(&inter);
+		}
+		assert_eq!(
+			BandersnatchVrfVerifiable::finish_members(inter),
+			build_members(member_keys.iter().copied(), domain_size)
+		);
+	}
+
+	fn encode_and_decode<T: Encode + Decode>(value: &T) -> T {
+		T::decode(&mut &value.encode()[..]).unwrap()
+	}
+
+	fn ring_keys(
+		count: usize,
+	) -> (
+		Vec<<BandersnatchVrfVerifiable as GenerateVerifiable>::Secret>,
+		Vec<<BandersnatchVrfVerifiable as GenerateVerifiable>::Member>,
+	) {
+		(0..count as u64)
+			.map(|index| {
+				let mut entropy = [0u8; 32];
+				entropy[..8].copy_from_slice(&index.to_le_bytes());
+				let secret = BandersnatchVrfVerifiable::new_secret(entropy);
+				let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
+				(secret, member)
+			})
+			.unzip()
 	}
 
 	fn chunk_lookup(

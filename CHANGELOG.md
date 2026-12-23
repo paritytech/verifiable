@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.1] - Unreleased
+
+### Fixed
+- `create` and `create_multi_context` return `Error::DecodeError` for a `ProverState` whose
+  prover key is of another domain than its `domain_size`. Before, they panicked.
+
 ## [0.5.0] - 2026-12-01
 
 ### Security
