@@ -23,6 +23,12 @@ All notable changes to this project will be documented in this file.
 - The paths of the SNARK types in the metadata of a runtime change from `verifiable::ring` to
   `verifiable::ring::snark`.
 
+### Fixed
+- `create` and `create_multi_context` of the SNARK implementation use only the ring keys from the
+  prover key of a `ProverState`, and rebuild its columns. They return `Error::DecodeError` for
+  invalid ring keys and for a commit key of another setup. Before, a damaged state could cause a
+  panic, and the proof for a state with a chosen commit key could reveal the prover.
+
 ## [0.5.1] - Unreleased
 
 ### Added

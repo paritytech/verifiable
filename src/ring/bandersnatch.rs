@@ -1997,6 +1997,97 @@ mod builder_tests {
 		assert_eq!(create(outside_ring), Err(crate::Error::NotInRing));
 	}
 
+	type ProverKey = ark_vrf::ring::RingProverKey<BandersnatchSha512Ell2>;
+
+	/// Results of `create` and `validate` for a state of the second of three members, after a
+	/// change of its prover key.
+	fn create_with_changed_key(change: impl Fn(&mut ProverKey)) -> Result<(), crate::Error> {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let mut state = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[1],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+		change(&mut state.prover_key);
+		let state = encode_and_decode(&state);
+		let (proof, _) = BandersnatchVrfVerifiable::create(state, &secrets[1], b"ctx", b"msg")?;
+		BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg")?;
+		Ok(())
+	}
+
+	// A signer can get its state from another device, and `Decode` does not check that the parts
+	// of a prover key fit each other. The ring backend panics on each of these keys.
+	#[test]
+	fn create_does_not_use_damaged_columns() {
+		let changes: [fn(&mut ProverKey); 6] = [
+			|key| key.fixed_columns.ring_selector.payload_len -= 1,
+			|key| key.fixed_columns.ring_selector.payload_len = usize::MAX,
+			|key| key.fixed_columns.ring_selector.evals.evals[1] = 0u8.into(),
+			|key| key.fixed_columns.points.xs.evals_4x.evals[1] = 0u8.into(),
+			|key| {
+				let points = &mut key.fixed_columns.points;
+				points.xs.evals_4x = points.xs.evals.clone();
+			},
+			|key| {
+				let polynomial = &mut key.fixed_columns.points.ys.poly;
+				polynomial.coeffs.resize(1 << 13, 1u8.into());
+			},
+		];
+		for (index, change) in changes.iter().enumerate() {
+			assert_eq!(create_with_changed_key(change), Ok(()), "change {index}");
+		}
+	}
+
+	// With a commit key of its choice, the device that gives the state can read the position of the
+	// prover from the commitments of the proof. A short commit key also makes the backend panic.
+	#[test]
+	fn create_rejects_commit_key_of_another_setup() {
+		type CommitKey = Vec<ark_vrf::ring::G1Affine<BandersnatchSha512Ell2>>;
+		let changes: [fn(&mut CommitKey); 2] =
+			[|powers| powers.swap(0, 1), |powers| powers.truncate(2)];
+		for change in changes {
+			let result = create_with_changed_key(|key| {
+				let mut bytes = vec![];
+				key.pcs_ck
+					.monomial
+					.serialize_uncompressed(&mut bytes)
+					.unwrap();
+				let mut powers = CommitKey::deserialize_uncompressed_unchecked(&bytes[..]).unwrap();
+				change(&mut powers);
+				bytes.clear();
+				powers.serialize_uncompressed(&mut bytes).unwrap();
+				key.pcs_ck.monomial =
+					CanonicalDeserialize::deserialize_uncompressed_unchecked(&bytes[..]).unwrap();
+			});
+			assert_eq!(result, Err(crate::Error::DecodeError));
+		}
+	}
+
+	// The columns are rebuilt from the coordinates of the ring keys. The backend panics on the
+	// identity. With the other changes, the caller would get a proof that is not valid.
+	#[test]
+	fn create_rejects_damaged_ring_keys() {
+		fn set_key(key: &mut ProverKey, position: usize, x: u8, y: u8) {
+			key.fixed_columns.points.xs.evals.evals[position] = x.into();
+			key.fixed_columns.points.ys.evals.evals[position] = y.into();
+		}
+		let changes: [fn(&mut ProverKey); 6] = [
+			|key| set_key(key, 0, 0, 1),
+			|key| set_key(key, 1, 0, 1),
+			|key| set_key(key, 0, 1, 1),
+			|key| set_key(key, 1, 1, 1),
+			|key| key.fixed_columns.points.xs.evals.evals.truncate(1),
+			|key| key.fixed_columns.points.ys.evals.evals.truncate(1),
+		];
+		for (index, change) in changes.iter().enumerate() {
+			let result = create_with_changed_key(change);
+			assert_eq!(result, Err(crate::Error::DecodeError), "change {index}");
+		}
+	}
+
 	// Another error or another position would hide from the caller that its key is not in
 	// the ring, and the proof would fail only at the verifier.
 	#[test]

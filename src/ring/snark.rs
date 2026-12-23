@@ -9,6 +9,8 @@ use core::{marker::PhantomData, ops::Range};
 pub use ark_vrf;
 
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
+#[cfg(feature = "prover")]
+use ark_vrf::reexports::ark_ec::{AffineRepr, twisted_edwards::Affine as TEAffine};
 use ark_vrf::{
 	BaseField, CanonicalDeserializeExact, IoPair, PublicKey, SecretKey,
 	ring::{G1Affine, RingContext},
@@ -214,6 +216,50 @@ pub trait ProverCache<S: SnarkSuite> {
 	fn ring_setup(domain_size: RingDomainSize) -> Cow<'static, ark_vrf::ring::RingSetup<S>> {
 		Cow::Owned(make_ring_setup::<S>(domain_size))
 	}
+}
+
+/// Prover key with columns that come only from the ring keys in `prover_key`.
+///
+/// Decode does not check that the parts of a key fit each other. The ring backend panics if they do
+/// not, and the commitments of a proof under a foreign commit key can reveal the prover.
+#[cfg(feature = "prover")]
+fn rebuild_prover_key<S: SnarkSuite>(
+	mut prover_key: ark_vrf::ring::RingProverKey<S>,
+	ring_setup: &ark_vrf::ring::RingSetup<S>,
+) -> Result<ark_vrf::ring::RingProverKey<S>, Error> {
+	let own_powers = &ring_setup.pcs_params().powers_in_g1;
+	if uncompressed_bytes(&prover_key.pcs_ck.monomial)? != uncompressed_bytes(own_powers)? {
+		return Err(Error::DecodeError);
+	}
+
+	let piop_params = ring_setup.ring_context().piop_params();
+	let points = &prover_key.fixed_columns.points;
+	let (xs, ys) = (&points.xs.evals.evals, &points.ys.evals.evals);
+	let domain_size = piop_params.domain.domain_size();
+	if xs.len() != domain_size || ys.len() != domain_size {
+		return Err(Error::DecodeError);
+	}
+	let ring_keys = xs
+		.iter()
+		.zip(ys)
+		.take(piop_params.keyset_part_size)
+		.map(|(&x, &y)| {
+			let key = TEAffine::<ark_vrf::CurveConfig<S>>::new_unchecked(x, y);
+			(key.is_on_curve() && !key.is_zero()).then_some(key)
+		})
+		.collect::<Option<Vec<_>>>()
+		.ok_or(Error::DecodeError)?;
+	prover_key.fixed_columns = piop_params.fixed_columns(&ring_keys);
+	Ok(prover_key)
+}
+
+#[cfg(feature = "prover")]
+fn uncompressed_bytes(value: &impl CanonicalSerialize) -> Result<Vec<u8>, Error> {
+	let mut bytes = Vec::with_capacity(value.uncompressed_size());
+	value
+		.serialize_uncompressed(&mut bytes)
+		.map_err(|_| Error::DecodeError)?;
+	Ok(bytes)
 }
 
 /// Null params cache: always reconstructs values without caching.
@@ -898,16 +944,10 @@ impl<S: SnarkSuite> GenerateVerifiable for RingVrfVerifiable<S> {
 		if commitment.prover_idx >= ring_setup.ring_context().max_ring_size() as u32 {
 			return Err(Error::NotInRing);
 		}
-		// The ring backend panics on a key of another domain.
-		let key_column = &commitment.prover_key.fixed_columns.ring_selector;
-		let domain = &ring_setup.ring_context().piop_params().domain;
-		if key_column.evals.evals.len() != domain.domain_size() {
-			return Err(Error::DecodeError);
-		}
-
+		let prover_key = rebuild_prover_key(commitment.prover_key, &ring_setup)?;
 		let ring_prover = ring_setup
 			.ring_context()
-			.ring_prover(commitment.prover_key, commitment.prover_idx as usize);
+			.ring_prover(prover_key, commitment.prover_idx as usize);
 
 		let (ios, aliases, outputs): (ContextVec<_>, AliasVec, ContextVec<_>) = contexts
 			.iter()
