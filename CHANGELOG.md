@@ -28,6 +28,9 @@ All notable changes to this project will be documented in this file.
   prover key of a `ProverState`, and rebuild its columns. They return `Error::DecodeError` for
   invalid ring keys and for a commit key of another setup. Before, a damaged state could cause a
   panic, and the proof for a state with a chosen commit key could reveal the prover.
+- `create` and `create_multi_context` of the SNARK implementation return `Error::NotInRing` if the
+  secret is not the one of the member that `open` received, as the other implementations do. Before,
+  they returned a proof that is not valid, or panicked for some ring keys.
 
 ## [0.5.1] - Unreleased
 

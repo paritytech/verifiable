@@ -9,11 +9,14 @@ use core::{marker::PhantomData, ops::Range};
 pub use ark_vrf;
 
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Valid};
-#[cfg(feature = "prover")]
-use ark_vrf::reexports::ark_ec::{AffineRepr, twisted_edwards::Affine as TEAffine};
 use ark_vrf::{
 	BaseField, CanonicalDeserializeExact, IoPair, PublicKey, SecretKey,
 	ring::{G1Affine, RingContext},
+};
+#[cfg(feature = "prover")]
+use ark_vrf::{
+	reexports::ark_ec::{AffineRepr, twisted_edwards::Affine as TEAffine},
+	utils::TEMapping,
 };
 use bounded_collections::{BoundedVec, Get};
 use parity_scale_codec::{Decode, Encode};
@@ -218,15 +221,18 @@ pub trait ProverCache<S: SnarkSuite> {
 	}
 }
 
-/// Prover key with columns that come only from the ring keys in `prover_key`.
+/// Prover key with columns that come only from the ring keys in `state`. The key at the position of
+/// the prover must be `member`.
 ///
 /// Decode does not check that the parts of a key fit each other. The ring backend panics if they do
 /// not, and the commitments of a proof under a foreign commit key can reveal the prover.
 #[cfg(feature = "prover")]
 fn rebuild_prover_key<S: SnarkSuite>(
-	mut prover_key: ark_vrf::ring::RingProverKey<S>,
+	state: ProverState<S>,
+	member: PublicKey<S>,
 	ring_setup: &ark_vrf::ring::RingSetup<S>,
 ) -> Result<ark_vrf::ring::RingProverKey<S>, Error> {
+	let mut prover_key = state.prover_key;
 	let own_powers = &ring_setup.pcs_params().powers_in_g1;
 	if uncompressed_bytes(&prover_key.pcs_ck.monomial)? != uncompressed_bytes(own_powers)? {
 		return Err(Error::DecodeError);
@@ -249,6 +255,20 @@ fn rebuild_prover_key<S: SnarkSuite>(
 		})
 		.collect::<Option<Vec<_>>>()
 		.ok_or(Error::DecodeError)?;
+
+	let member = member.into_affine().into_te();
+	// The position is secret: compare all keys, so that the memory access does not depend on it.
+	let is_member_at_position =
+		ring_keys
+			.iter()
+			.enumerate()
+			.fold(false, |found, (position, key)| {
+				found | ((position == state.prover_idx as usize) & (Some(*key) == member))
+			});
+	if !is_member_at_position {
+		return Err(Error::NotInRing);
+	}
+
 	prover_key.fixed_columns = piop_params.fixed_columns(&ring_keys);
 	Ok(prover_key)
 }
@@ -941,13 +961,11 @@ impl<S: SnarkSuite> GenerateVerifiable for RingVrfVerifiable<S> {
 		let domain_size =
 			RingDomainSize::try_from(commitment.domain_size).map_err(|_| Error::DecodeError)?;
 		let ring_setup = S::ProverCache::ring_setup(domain_size);
-		if commitment.prover_idx >= ring_setup.ring_context().max_ring_size() as u32 {
-			return Err(Error::NotInRing);
-		}
-		let prover_key = rebuild_prover_key(commitment.prover_key, &ring_setup)?;
+		let prover_idx = commitment.prover_idx as usize;
+		let prover_key = rebuild_prover_key(commitment, secret.public_key(), &ring_setup)?;
 		let ring_prover = ring_setup
 			.ring_context()
-			.ring_prover(prover_key, commitment.prover_idx as usize);
+			.ring_prover(prover_key, prover_idx);
 
 		let (ios, aliases, outputs): (ContextVec<_>, AliasVec, ContextVec<_>) = contexts
 			.iter()

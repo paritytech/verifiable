@@ -123,6 +123,10 @@ where
 			}
 		}
 		assert_eq!(create(&[CONTEXT; 256]), Err(Error::TooManyContexts));
+
+		let commitment = Gen::open(self.config, &key::<Gen>(1), (0..3).map(key::<Gen>)).unwrap();
+		let result = Gen::create(commitment, &secret::<Gen>(0), CONTEXT, MESSAGE);
+		assert_eq!(result, Err(Error::NotInRing));
 	}
 
 	fn set(&self, seeds: Range<usize>) -> Gen::Intermediate {

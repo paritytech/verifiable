@@ -107,7 +107,8 @@ pub enum Error {
 	SetFull,
 	/// Lookup function failed while pushing members.
 	LookupFailed,
-	/// The prover key is not part of the ring (in `open`).
+	/// The prover key is not part of the ring (in `open`), or the secret is not the one of the member
+	/// that `open` received (in `create`).
 	NotInRing,
 	/// The number of contexts exceeds [`MAX_CONTEXTS`].
 	TooManyContexts,

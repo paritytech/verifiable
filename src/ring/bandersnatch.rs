@@ -2088,6 +2088,27 @@ mod builder_tests {
 		}
 	}
 
+	// The backend panics on a key of the prover that cancels the accumulator base. With the key of
+	// another member at that position, the proof is not valid and names the prover.
+	#[test]
+	fn create_rejects_key_of_another_prover() {
+		let changes: [fn(&mut ProverKey); 2] = [
+			|key| {
+				let base = <BandersnatchSha512Ell2 as ark_vrf::ring::RingSuite>::ACCUMULATOR_BASE;
+				key.fixed_columns.points.xs.evals.evals[1] = -base.x;
+				key.fixed_columns.points.ys.evals.evals[1] = base.y;
+			},
+			|key| {
+				key.fixed_columns.points.xs.evals.evals.swap(0, 1);
+				key.fixed_columns.points.ys.evals.evals.swap(0, 1);
+			},
+		];
+		for change in changes {
+			let result = create_with_changed_key(change);
+			assert_eq!(result, Err(crate::Error::NotInRing));
+		}
+	}
+
 	// Another error or another position would hide from the caller that its key is not in
 	// the ring, and the proof would fail only at the verifier.
 	#[test]
