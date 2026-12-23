@@ -84,3 +84,5 @@ jobs:
           key: test-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release --features ${{ env.PRODUCTION_FEATURES }}
       - run: cargo test --release --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
+      # Verifier-only build, the configuration of a runtime.
+      - run: cargo test --release --no-default-features --features builder-params --test vectors
