@@ -35,8 +35,8 @@ jobs:
             ~/.cargo/git
             target
           key: clippy-${{ hashFiles('Cargo.lock') }}
-      - run: cargo clippy --features ${{ env.PRODUCTION_FEATURES }} --tests -- -D warnings
-      - run: cargo clippy --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }} --tests -- -D warnings
+      - run: cargo clippy --locked --features ${{ env.PRODUCTION_FEATURES }} --tests -- -D warnings
+      - run: cargo clippy --locked --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }} --tests -- -D warnings
 
   build:
     name: Build
@@ -50,8 +50,8 @@ jobs:
             ~/.cargo/git
             target
           key: build-${{ hashFiles('Cargo.lock') }}
-      - run: cargo build --features ${{ env.PRODUCTION_FEATURES }}
-      - run: cargo build --all-features
+      - run: cargo build --locked --features ${{ env.PRODUCTION_FEATURES }}
+      - run: cargo build --locked --all-features
 
   no-std:
     name: Build no-std (wasm32)
@@ -66,8 +66,8 @@ jobs:
             ~/.cargo/git
             target
           key: wasm-${{ hashFiles('Cargo.lock') }}
-      - run: cargo build --target wasm32-unknown-unknown --no-default-features
-      - run: cargo build --target wasm32-unknown-unknown --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
+      - run: cargo build --locked --target wasm32-unknown-unknown --no-default-features
+      - run: cargo build --locked --target wasm32-unknown-unknown --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
 
   test:
     name: Tests
@@ -85,7 +85,7 @@ jobs:
             target
             tests/fixtures/wasm-prover/target
           key: test-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --release --features ${{ env.PRODUCTION_FEATURES }}
-      - run: cargo test --release --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
+      - run: cargo test --locked --release --features ${{ env.PRODUCTION_FEATURES }}
+      - run: cargo test --locked --release --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
       # Verifier-only build, the configuration of a runtime.
-      - run: cargo test --release --no-default-features --features builder-params --test vectors
+      - run: cargo test --locked --release --no-default-features --features builder-params --test vectors
