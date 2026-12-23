@@ -24,6 +24,9 @@ All notable changes to this project will be documented in this file.
   In `std` builds, a worker that built the cached ring setup could take another job of the pool
   that needs the same setup, and then it waited for itself. Concurrent first calls can now each
   build the setup, so they use more memory for a short time.
+- `Mock` gives the same results as the ring implementation in three more cases. A failed
+  `push_members` does not change the set, `open` returns `Error::SetFull` for too many members,
+  and a wrong number of contexts gives `Error::ContextCountMismatch` also for another ring.
 
 ## [0.5.0] - 2026-12-01
 

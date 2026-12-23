@@ -47,6 +47,10 @@ required-features = ["no-std-prover", "builder-params"]
 name = "setup_cache"
 required-features = ["std"]
 
+[[test]]
+name = "mock_matches_ring"
+required-features = ["mock", "prover", "builder-params"]
+
 # Measures the heap with its own global allocator (see tests/batch_validate_memory.rs).
 [[test]]
 name = "batch_validate_memory"

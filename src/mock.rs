@@ -163,10 +163,10 @@ impl GenerateVerifiable for Mock {
 		members: impl Iterator<Item = Self::Member>,
 		_lookup: impl Fn(Range<usize>) -> Result<Vec<Self::StaticChunk>, ()>,
 	) -> Result<(), Error> {
-		for member in members {
-			inter.try_push(member).map_err(|_| Error::SetFull)?;
-		}
-		Ok(())
+		let members = members.collect::<Vec<_>>();
+		inter
+			.try_extend(members.into_iter())
+			.map_err(|_| Error::SetFull)
 	}
 
 	fn finish_members(inter: Self::Intermediate) -> Self::Members {
@@ -190,6 +190,9 @@ impl GenerateVerifiable for Mock {
 		let set = members.collect::<Vec<_>>();
 		if !set.contains(member) {
 			return Err(Error::NotInRing);
+		}
+		if set.len() > MAX_MEMBERS as usize {
+			return Err(Error::SetFull);
 		}
 		Ok((*member, set))
 	}
@@ -230,11 +233,11 @@ impl GenerateVerifiable for Mock {
 			member,
 			aliases,
 		} = proof;
-		if !members.contains(member) {
-			return Err(Error::VerificationFailed);
-		}
 		if aliases.len() != contexts.len() {
 			return Err(Error::ContextCountMismatch);
+		}
+		if !members.contains(member) {
+			return Err(Error::VerificationFailed);
 		}
 		for (alias, ctx) in aliases.iter().zip(contexts.iter()) {
 			if alias != &make_alias(member, ctx) {
