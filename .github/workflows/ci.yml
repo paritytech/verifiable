@@ -10,8 +10,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  PRODUCTION_FEATURES: mock,builder-params
-  NO_STD_PROVER_FEATURES: no-std-prover,builder-params,mock
+  PRODUCTION_FEATURES: mock,builder-params,oom
+  NO_STD_PROVER_FEATURES: no-std-prover,builder-params,mock,oom
 
 jobs:
   fmt:
@@ -67,6 +67,7 @@ jobs:
             target
           key: wasm-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --locked --target wasm32-unknown-unknown --no-default-features
+      - run: cargo build --locked --target wasm32-unknown-unknown --no-default-features --features oom
       - run: cargo build --locked --target wasm32-unknown-unknown --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
 
   test:
@@ -90,4 +91,4 @@ jobs:
       - run: cargo test --locked --release --features ${{ env.PRODUCTION_FEATURES }}
       - run: cargo test --locked --release --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}
       # Verifier-only build, the configuration of a runtime.
-      - run: cargo test --locked --release --no-default-features --features builder-params --test vectors
+      - run: cargo test --locked --release --no-default-features --features builder-params,oom --test vectors --test oom_vectors

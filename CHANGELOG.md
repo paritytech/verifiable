@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `oom` feature with a second implementation, `ring::oom::OomVrfVerifiable`, and its Decaf448 suite,
+  `ring::decaf448::Decaf448VrfVerifiable`. It has a one-out-of-many membership proof, which needs no
+  trusted setup, but `Members` is the list of the keys, and the time of a validation grows with it.
+- `DecodeUnchecked` for `()` without the `mock` feature.
+
+### Changed
+- The SNARK implementation is now in `ring::snark`. `ring` exports its items again, so the old paths
+  are valid, and the encodings are the same.
+- `RingSuiteExt` is now `SnarkSuite`. `ring::RingSuiteExt` is an alias of it.
+- **Breaking:** `VRF_INPUT_DOMAIN`, `PublicKeyBytes` and `SignatureBytes` moved from `SnarkSuite` to
+  its new supertrait `ring::RingSuite`. A suite must implement both traits. Code that only has
+  `RingSuiteExt` as a bound does not change.
+- **Breaking:** `SnarkSuite` has no size constants. The types of the suite give the sizes, so
+  `ring_signature_size` is not a `const fn` now. The sizes are the same.
+- `FixedBytes` requires `Ord`.
+- The paths of the SNARK types in the metadata of a runtime change from `verifiable::ring` to
+  `verifiable::ring::snark`.
+
 ## [0.5.1] - Unreleased
 
 ### Added

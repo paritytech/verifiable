@@ -2,7 +2,7 @@
 //! build of the crate. Each export runs one operation on the values in `tests/vectors` and returns
 //! true if the result is correct.
 //!
-//! The keys, contexts, message and alias must match `tests/vectors.rs`.
+//! The keys, contexts, message and alias must match `tests/vectors.rs` and `tests/oom_vectors.rs`.
 #![no_std]
 
 extern crate alloc;
@@ -13,6 +13,7 @@ use parity_scale_codec::Decode;
 use verifiable::{
 	ring::{
 		bandersnatch::{BandersnatchSha512Ell2, BandersnatchVrfVerifiable as Verifiable},
+		decaf448::Decaf448VrfVerifiable,
 		ring_verifier_builder_params, RingDomainSize, StaticChunk,
 	},
 	Alias, BatchProofItem, Error, GenerateVerifiable,
@@ -107,6 +108,33 @@ pub extern "C" fn builds_ring() -> bool {
 	let mut intermediate = Verifiable::start_members(DOMAIN);
 	Verifiable::push_members(&mut intermediate, member_keys().into_iter(), lookup).unwrap();
 	Verifiable::finish_members(intermediate) == members()
+}
+
+/// The Decaf448 backend has another field implementation on 32-bit targets.
+#[no_mangle]
+pub extern "C" fn validates_oom_proofs() -> bool {
+	let members =
+		Decode::decode(&mut &include_bytes!("../../../vectors/oom/members.bin")[..]).unwrap();
+	let aliases = include_bytes!("../../../vectors/oom/aliases.bin");
+	let validate = |proof: &[u8], contexts: &[&[u8]], message| {
+		let proof = proof.to_vec().try_into().unwrap();
+		<Decaf448VrfVerifiable>::validate_multi_context((), &proof, &members, contexts, message)
+			.map(|aliases| aliases.concat())
+	};
+	let proof = include_bytes!("../../../vectors/oom/proof.bin");
+	let multi_context_proof = include_bytes!("../../../vectors/oom/multi-context-proof.bin");
+	validate(proof, &CONTEXTS[..1], MESSAGE) == Ok(aliases[..32].to_vec())
+		&& validate(multi_context_proof, &CONTEXTS, MESSAGE) == Ok(aliases.to_vec())
+		&& validate(proof, &CONTEXTS[..1], b"other") == Err(Error::VerificationFailed)
+}
+
+#[no_mangle]
+pub extern "C" fn verifies_oom_signature() -> bool {
+	let secret = <Decaf448VrfVerifiable>::new_secret([0; 32]);
+	let member = <Decaf448VrfVerifiable>::member_from_secret(&secret);
+	let signature = include_bytes!("../../../vectors/oom/signature.bin");
+	<Decaf448VrfVerifiable>::verify_signature(signature, MESSAGE, &member)
+		&& !<Decaf448VrfVerifiable>::verify_signature(signature, b"other", &member)
 }
 
 #[panic_handler]

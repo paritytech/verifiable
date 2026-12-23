@@ -1,6 +1,7 @@
-//! Downstream crates use `Mock` in place of the ring implementation in their tests. Where the two
-//! differ, those tests pass on behavior that the real implementation does not have. So the same
-//! calls run on both, with the same expected results.
+//! Downstream crates use `Mock` in place of a real implementation in their tests, and they can
+//! change from one backend to another. Where two implementations differ, those tests pass on
+//! behavior that the real one does not have. So the same calls run on all of them, with the same
+//! expected results.
 
 use core::ops::Range;
 
@@ -29,6 +30,19 @@ fn ring_gives_expected_results() {
 			let points = builder_params.0.get(range).ok_or(())?;
 			Ok(points.iter().copied().map(StaticChunk).collect())
 		},
+	}
+	.check();
+}
+
+#[cfg(feature = "oom")]
+#[test]
+fn oom_gives_expected_results() {
+	use verifiable::ring::decaf448::Decaf448VrfVerifiable;
+
+	Calls::<Decaf448VrfVerifiable<bounded_collections::ConstU32<16>>, _> {
+		config: (),
+		capacity: 16,
+		lookup: |range: Range<usize>| Ok(vec![(); range.len()]),
 	}
 	.check();
 }
@@ -81,6 +95,7 @@ where
 	fn check_validate(&self) {
 		let members = Gen::finish_members(self.set(0..3));
 		let other_members = Gen::finish_members(self.set(3..6));
+		let no_members = Gen::finish_members(self.set(0..0));
 		let create = |contexts: &[&[u8]]| {
 			let commitment =
 				Gen::open(self.config, &key::<Gen>(1), (0..3).map(key::<Gen>)).unwrap();
@@ -94,6 +109,7 @@ where
 		assert_eq!(validate(&members, &[CONTEXT], MESSAGE), Ok(aliases));
 		for (ring, context, message) in [
 			(&other_members, CONTEXT, MESSAGE),
+			(&no_members, CONTEXT, MESSAGE),
 			(&members, b"other", MESSAGE),
 			(&members, CONTEXT, b"other"),
 		] {

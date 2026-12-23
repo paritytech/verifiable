@@ -28,6 +28,9 @@ getrandom = { version = "0.2", default-features = false, optional = true }
 spin = { version = "0.9", default-features = false, features = ["once"] }
 smallvec = { version = "1", default-features = false }
 sha2 = { version = "0.10", default-features = false, optional = true }
+# Not on crates.io yet, so this crate cannot be published with them.
+vrf-ad = { git = "https://github.com/davxy/vrf-ad", rev = "ceaf70375caac2fda4d073e2a5646670dc78b251", default-features = false, features = ["oom"], optional = true }
+vrf-ad-decaf448 = { git = "https://github.com/davxy/vrf-ad", rev = "ceaf70375caac2fda4d073e2a5646670dc78b251", default-features = false, features = ["oom"], optional = true }
 
 [dev-dependencies]
 rand = { version = "0.8", features = ["getrandom"] }
@@ -48,8 +51,12 @@ name = "setup_cache"
 required-features = ["std"]
 
 [[test]]
-name = "mock_matches_ring"
+name = "implementations_agree"
 required-features = ["mock", "prover", "builder-params"]
+
+[[test]]
+name = "oom"
+required-features = ["oom", "prover"]
 
 # Measures the heap with its own global allocator (see tests/batch_validate_memory.rs).
 [[test]]
@@ -73,6 +80,7 @@ std = [
     "ark-vrf/std",
     "ark-vrf/parallel",
     "ark-vrf/hedged-nonce",
+    "getrandom",
     "sha2?/std",
 ]
 # Include ring builder params binary data for building ring commitments.
@@ -103,3 +111,6 @@ no-std-prover = [
 # of `GenerateVerifiable`. Intended as a test double for downstream crates
 # that exercise code consuming the trait without the ring-VRF machinery.
 mock = ["sha2"]
+# Exposes the `ring::oom` implementation, with a one-out-of-many membership proof that needs no
+# trusted setup, and its suite `ring::decaf448`.
+oom = ["dep:vrf-ad", "dep:vrf-ad-decaf448"]

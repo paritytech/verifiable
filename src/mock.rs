@@ -40,9 +40,6 @@ pub struct MockMembers<T, N: Get<u32> = ConstU32<MAX_MEMBERS>>(pub BoundedVec<T,
 
 impl<T: Decode, N: Get<u32>> DecodeUnchecked for MockMembers<T, N> {}
 
-// `Mock`'s `StaticChunk = ()` — no curve content to skip-validate.
-impl DecodeUnchecked for () {}
-
 impl<T: Clone, N: Get<u32>> Clone for MockMembers<T, N> {
 	fn clone(&self) -> Self {
 		Self(self.0.clone())

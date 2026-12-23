@@ -50,7 +50,7 @@ pub mod ring;
 /// The default method body just delegates to [`Decode::decode`], which is
 /// the correct behaviour for types with no curve content. Backends
 /// override with a validation-bypassing path; see
-/// [`ring::impl_common_traits`].
+/// [`ring::snark`].
 ///
 /// Use only for values that were validated at their ingress point. Do not
 /// call on data that arrives from an untrusted source.
@@ -61,6 +61,9 @@ pub trait DecodeUnchecked: Sized + Decode {
 		Self::decode(input)
 	}
 }
+
+// The `StaticChunk` of an implementation that needs no precomputed data.
+impl DecodeUnchecked for () {}
 
 // Fixed types:
 

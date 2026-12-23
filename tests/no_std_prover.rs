@@ -39,11 +39,11 @@ const MESSAGE: &[u8] = b"msg";
 
 const DOMAIN: RingDomainSize = RingDomainSize::Domain11;
 
-fn run_wasm_prover(wasm: &[u8], calls: usize) -> Vec<Vec<u8>> {
+fn run_wasm_prover(wasm: &[u8], function: &str, calls: usize) -> Vec<Vec<u8>> {
 	let (mut store, instance) = wasm::instantiate(wasm);
 	let prove = instance
-		.get_typed_func::<(), i32>(&store, "prove")
-		.expect("`prove` export");
+		.get_typed_func::<(), i32>(&store, function)
+		.expect("prover export");
 	let out_ptr = instance
 		.get_typed_func::<(), i32>(&store, "out_ptr")
 		.expect("`out_ptr` export");
@@ -94,7 +94,7 @@ fn without_pedersen_proof(proof: &[u8]) -> &[u8] {
 #[test]
 fn no_std_wasm_prover_creates_valid_blinded_proofs() {
 	let wasm = wasm::build_fixture("wasm-prover");
-	let proofs = run_wasm_prover(&wasm, 2);
+	let proofs = run_wasm_prover(&wasm, "prove", 2);
 
 	// Identical inputs, different PLONK proofs: blinding is active in no_std.
 	// The hedged nonces also change the Pedersen proof, so the check skips it.
@@ -115,6 +115,30 @@ fn no_std_wasm_prover_creates_valid_blinded_proofs() {
 		let alias = BandersnatchVrfVerifiable::validate(DOMAIN, &proof, &members, CONTEXT, MESSAGE)
 			.expect("wasm-created proof validates on the host");
 		assert_eq!(alias, expected_alias);
+	}
+}
+
+// The Decaf448 backend has another field implementation on 32-bit targets, and its salt is the only
+// randomness of a proof.
+#[cfg(feature = "oom")]
+#[test]
+fn no_std_wasm_prover_creates_valid_salted_oom_proofs() {
+	use verifiable::ring::decaf448::Decaf448VrfVerifiable;
+
+	type Verifiable = Decaf448VrfVerifiable;
+
+	let proofs = run_wasm_prover(&wasm::build_fixture("wasm-prover"), "prove_oom", 2);
+	assert_ne!(proofs[0], proofs[1]);
+
+	let secret = Verifiable::new_secret(ENTROPY);
+	let member = Verifiable::member_from_secret(&secret);
+	let members = vec![member].try_into().unwrap();
+	for proof in proofs {
+		let proof = proof.try_into().unwrap();
+		assert_eq!(
+			Verifiable::validate((), &proof, &members, CONTEXT, MESSAGE),
+			Verifiable::alias_in_context(&secret, CONTEXT)
+		);
 	}
 }
 
