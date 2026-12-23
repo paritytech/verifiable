@@ -17,8 +17,9 @@ use super::*;
 pub mod bandersnatch;
 
 /// Uncompressed encoding mode for SCALE codec round-trips.
-/// Validation is enabled to reject malformed data that could trigger panics
-/// in downstream cryptographic operations.
+/// Its validation has no curve test for BLS12-381 points, so `decode` uses
+/// [`Valid::check`] to reject malformed data that could trigger panics in
+/// downstream cryptographic operations.
 const UNCOMPRESSED: ark_scale::Usage =
 	ark_scale::make_usage(ark_serialize::Compress::No, ark_serialize::Validate::Yes);
 
@@ -329,11 +330,11 @@ macro_rules! impl_common_traits {
 			fn decode<I: ark_scale::scale::Input>(
 				input: &mut I,
 			) -> Result<Self, ark_scale::scale::Error> {
-				let a: ark_scale::ArkScale<Self, { UNCOMPRESSED }> =
-					<ark_scale::ArkScale<Self, { UNCOMPRESSED }> as ark_scale::scale::Decode>::decode(
-						input,
-					)?;
-				Ok(a.0)
+				// The arkworks decoder does not do the curve test on uncompressed
+				// BLS12-381 points. `Valid::check` does it.
+				let value = Self::decode_unchecked(input)?;
+				value.check().map_err(|_| "Invalid ring data")?;
+				Ok(value)
 			}
 
 			fn skip<I: ark_scale::scale::Input>(

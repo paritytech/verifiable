@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
   of `new_secret`, `alias_in_context`, `sign`, `create` and `create_multi_context` depended on
   the bits of the secret key or of the nonces. Each secret multiplication now takes twice the
   time and uses `getrandom`.
+- `decode` of `MembersCommitment`, `StaticChunk` and `ProverState` rejects BLS12-381 points that
+  are not on the curve. Before, it did only the subgroup test, and some of these points pass it.
+  No attack with such a value is known: validation against it fails.
 
 ## [0.5.0] - 2026-12-01
 

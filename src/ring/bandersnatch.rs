@@ -1457,6 +1457,58 @@ mod builder_tests {
 		assert!(MembersCommitment::decode_unchecked(&mut &bad_bytes[..]).is_ok());
 	}
 
+	// Callers use `decode` as the only check of untrusted bytes. The arkworks decoder
+	// of uncompressed BLS12-381 points does only the subgroup test, and some points
+	// off the curve pass it, so each type needs its own curve test.
+	#[test]
+	fn decode_rejects_off_curve_points() {
+		let domain_size = RingDomainSize::Domain11;
+		let (_, member_keys) = ring_keys(1);
+		let members_set = BandersnatchVrfVerifiable::start_members(domain_size);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let builder_params = ring_verifier_builder_params::<BandersnatchSha512Ell2>(domain_size);
+		let chunks = chunk_lookup(&builder_params)(0..1).unwrap();
+		let state = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[0],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+
+		let last_point = state.encoded_size() - BandersnatchSha512Ell2::STATIC_CHUNK_SIZE;
+		assert_off_curve_point_rejected(&chunks[0], 0);
+		assert_off_curve_point_rejected(&members, 0);
+		assert_off_curve_point_rejected(&members_set, 0);
+		assert_off_curve_point_rejected(&state, last_point);
+	}
+
+	fn assert_off_curve_point_rejected<T: crate::ring::DecodeUnchecked + Encode>(
+		value: &T,
+		point_offset: usize,
+	) {
+		use ark_vrf::reexports::ark_ff::AdditiveGroup;
+		type G1Affine = ark_vrf::ring::G1Affine<BandersnatchSha512Ell2>;
+
+		let mut bytes = value.encode();
+		let point_bytes = &mut bytes[point_offset..][..BandersnatchSha512Ell2::STATIC_CHUNK_SIZE];
+		let point = G1Affine::deserialize_uncompressed(&*point_bytes).unwrap();
+		// An isomorphism to the curve y^2 = x^3 + 256, so the order stays the same.
+		let off_curve = G1Affine::new_unchecked(
+			point.x.double().double(),
+			point.y.double().double().double(),
+		);
+		assert!(!off_curve.is_on_curve());
+		assert!(off_curve.is_in_correct_subgroup_assuming_on_curve());
+		off_curve.serialize_uncompressed(point_bytes).unwrap();
+
+		assert!(T::decode_unchecked(&mut &bytes[..]).is_ok());
+		assert!(
+			T::decode(&mut &bytes[..]).is_err(),
+			"{} accepts a point off the curve",
+			core::any::type_name::<T>(),
+		);
+	}
+
 	// A proof with trailing garbage bytes must not be accepted, otherwise the same
 	// underlying signature could be re-encoded as multiple distinct byte arrays.
 	#[test]
