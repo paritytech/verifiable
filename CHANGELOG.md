@@ -20,6 +20,10 @@ All notable changes to this project will be documented in this file.
 - `decode` of `MembersCommitment`, `StaticChunk` and `ProverState` rejects BLS12-381 points that
   are not on the curve. Before, it did only the subgroup test, and some of these points pass it.
   No attack with such a value is known: validation against it fails.
+- Validation and proof creation in a rayon pool no longer hang on the first use of a domain size.
+  In `std` builds, a worker that built the cached ring setup could take another job of the pool
+  that needs the same setup, and then it waited for itself. Concurrent first calls can now each
+  build the setup, so they use more memory for a short time.
 
 ## [0.5.0] - 2026-12-01
 

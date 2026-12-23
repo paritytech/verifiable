@@ -14,9 +14,22 @@ use crate::ring::{ProverCache, make_ring_setup};
 /// Bandersnatch ring VRF Verifiable (BandersnatchSha512Ell2 suite).
 pub type BandersnatchVrfVerifiable = RingVrfVerifiable<BandersnatchSha512Ell2>;
 
+/// Value of `cell`. On the first access, `build` makes it.
+///
+/// `build` can run rayon jobs, and a worker that waits for them can take another
+/// job that needs the same cell. In `call_once`, that worker waits for itself and
+/// the pool hangs. So `build` runs outside the cell, and concurrent first calls
+/// each build the value.
+fn get_or_build<T>(cell: &Once<T>, build: impl FnOnce() -> T) -> &T {
+	cell.get().unwrap_or_else(|| {
+		let value = build();
+		cell.call_once(|| value)
+	})
+}
+
 /// Lazy-static cache for Bandersnatch ring context.
 ///
-/// Computed once per domain size on first access and reused thereafter.
+/// Computed on first access for each domain size and reused thereafter.
 /// When the `prover` feature is enabled, the context is extracted from the
 /// cached `RingSetup`.
 pub struct BandersnatchVerifierCache;
@@ -36,7 +49,9 @@ impl VerifierCache<BandersnatchSha512Ell2> for BandersnatchVerifierCache {
 		type P = RingContext<BandersnatchSha512Ell2>;
 		static CELLS: [Once<P>; RingDomainSize::VARIANTS.len()] =
 			[const { Once::new() }; RingDomainSize::VARIANTS.len()];
-		Cow::Borrowed(CELLS[domain_size as usize].call_once(|| make_ring_context(domain_size)))
+		Cow::Borrowed(get_or_build(&CELLS[domain_size as usize], || {
+			make_ring_context(domain_size)
+		}))
 	}
 
 	fn verifier_params() -> ark_vrf::ring::PcsVerifierParams<BandersnatchSha512Ell2> {
@@ -59,7 +74,7 @@ impl VerifierCache<BandersnatchSha512Ell2> for BandersnatchVerifierCache {
 
 /// Lazy-static cache for Bandersnatch ring setup.
 ///
-/// Computed once per domain size on first access and reused thereafter.
+/// Computed on first access for each domain size and reused thereafter.
 #[cfg(feature = "prover")]
 pub struct BandersnatchProverCache;
 
@@ -72,7 +87,9 @@ impl BandersnatchProverCache {
 		type P = ark_vrf::ring::RingSetup<BandersnatchSha512Ell2>;
 		static CELLS: [Once<P>; RingDomainSize::VARIANTS.len()] =
 			[const { Once::new() }; RingDomainSize::VARIANTS.len()];
-		CELLS[domain_size as usize].call_once(|| make_ring_setup(domain_size))
+		get_or_build(&CELLS[domain_size as usize], || {
+			make_ring_setup(domain_size)
+		})
 	}
 }
 

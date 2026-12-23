@@ -1290,6 +1290,7 @@ dependencies = [
  "paste",
  "rand",
  "rand_core",
+ "rayon",
  "scale-info",
  "sha2",
  "smallvec",
