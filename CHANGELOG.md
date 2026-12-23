@@ -7,6 +7,10 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - `create` and `create_multi_context` return `Error::DecodeError` for a `ProverState` whose
   prover key is of another domain than its `domain_size`. Before, they panicked.
+- `no-std-prover` enables `secret-split`, as `std` does. Before, in these builds, the run time
+  of `new_secret`, `alias_in_context`, `sign`, `create` and `create_multi_context` depended on
+  the bits of the secret key or of the nonces. Each secret multiplication now takes twice the
+  time and uses `getrandom`.
 
 ## [0.5.0] - 2026-12-01
 

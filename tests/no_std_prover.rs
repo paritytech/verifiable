@@ -60,7 +60,7 @@ fn build_fixture() -> Vec<u8> {
 	std::fs::read(&wasm_path).unwrap_or_else(|e| panic!("cannot read {wasm_path}: {e}"))
 }
 
-fn run_wasm_prover(wasm: &[u8], calls: usize) -> Vec<Vec<u8>> {
+fn instantiate(wasm: &[u8]) -> (wasmi::Store<()>, wasmi::Instance) {
 	let engine = wasmi::Engine::default();
 	let module = wasmi::Module::new(&engine, wasm).expect("fixture is valid wasm");
 	let mut store = wasmi::Store::new(&engine, ());
@@ -70,6 +70,11 @@ fn run_wasm_prover(wasm: &[u8], calls: usize) -> Vec<Vec<u8>> {
 		.expect("fixture needs no imports")
 		.start(&mut store)
 		.expect("fixture start");
+	(store, instance)
+}
+
+fn run_wasm_prover(wasm: &[u8], calls: usize) -> Vec<Vec<u8>> {
+	let (mut store, instance) = instantiate(wasm);
 	let prove = instance
 		.get_typed_func::<(), i32>(&store, "prove")
 		.expect("`prove` export");
@@ -145,4 +150,18 @@ fn no_std_wasm_prover_creates_valid_blinded_proofs() {
 			.expect("wasm-created proof validates on the host");
 		assert_eq!(alias, expected_alias);
 	}
+}
+
+// Without `secret-split`, the run time of a secret multiplication depends on
+// the bits of the key. The split has no effect on the result, but it is the
+// only part of an alias computation that uses randomness.
+#[test]
+fn no_std_secret_multiplication_is_split() {
+	let (mut store, instance) = instantiate(&build_fixture());
+	let random_words = instance
+		.get_typed_func::<(), i32>(&store, "alias_random_words")
+		.expect("`alias_random_words` export")
+		.call(&mut store, ())
+		.expect("alias trapped in wasm");
+	assert!(random_words > 0, "alias used no randomness: {random_words}");
 }

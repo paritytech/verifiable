@@ -20,8 +20,9 @@ static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 getrandom::register_custom_getrandom!(fill_from_counter);
 
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn fill_from_counter(dest: &mut [u8]) -> Result<(), getrandom::Error> {
-	static COUNTER: AtomicU64 = AtomicU64::new(0);
 	for chunk in dest.chunks_mut(8) {
 		let word = split_mix_64(COUNTER.fetch_add(1, Ordering::Relaxed));
 		chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
@@ -68,6 +69,18 @@ pub extern "C" fn prove() -> i32 {
 	}
 	out[..proof.len()].copy_from_slice(proof.as_slice());
 	proof.len() as i32
+}
+
+/// Compute an alias. Returns the number of random words that it used, or a
+/// negative code on failure.
+#[no_mangle]
+pub extern "C" fn alias_random_words() -> i32 {
+	let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
+	let words_before = COUNTER.load(Ordering::Relaxed);
+	if BandersnatchVrfVerifiable::alias_in_context(&secret, b"ctx").is_err() {
+		return -1;
+	}
+	(COUNTER.load(Ordering::Relaxed) - words_before) as i32
 }
 
 #[panic_handler]

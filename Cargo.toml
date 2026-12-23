@@ -73,18 +73,18 @@ builder-params = []
 prover = []
 # Side-channel resistant secret scalar multiplication: the secret scalar is split
 # into two random summands before being multiplied by the input point, removing the
-# data dependency exploited by cache/timing attacks. Pulls `ark-std/getrandom` for
-# the OS RNG, so it is only viable in `std` builds, which is also the only place a
-# production prover runs. Bundled into `std` for that reason; the deterministic
-# test prover does not need it.
+# data dependency exploited by cache/timing attacks. The summands come from
+# `getrandom`, so a target without an OS entropy source needs a backend (see
+# `no-std-prover`). Enabled by `std` and `no-std-prover`.
 secret-split = ["ark-vrf/secret-split"]
 # Ring proof generation in `no_std`, with zero-knowledge blinding intact.
-# Routes the blinding randomness through `getrandom`. Targets without an OS
+# Routes all randomness through `getrandom`. Targets without an OS
 # entropy source (e.g. wasm runtimes) must register a backend with
 # `getrandom::register_custom_getrandom!`; a missing backend fails at link
 # time, never at run time.
 no-std-prover = [
     "prover",
+    "secret-split",
     "ark-vrf/hedged-nonce",
     "getrandom_or_panic/getrandom",
     "getrandom/custom",

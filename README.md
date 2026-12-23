@@ -55,9 +55,9 @@ signatures are deterministic.
 |---|---|
 | `std` (default) | Enables `prover`, `secret-split`, std support, and parallel proving |
 | `prover` | Proof generation (`open`, `create`, `create_multi_context`) |
-| `secret-split` | Side-channel-resistant secret scalar multiplication (masks the secret before EC multiplication). Requires a system RNG, so it is only enabled under `std` |
+| `secret-split` | Side-channel-resistant secret scalar multiplication (masks the secret before EC multiplication). The masks come from `getrandom`. Enabled by `std` and `no-std-prover` |
 | `builder-params` | Includes precomputed ring builder params for building ring commitments |
-| `no-std-prover` | Proof generation in `no_std`, with zero-knowledge blinding intact. Blinding randomness goes through `getrandom`; targets without an OS entropy source (e.g. wasm runtimes) must register a backend with `getrandom::register_custom_getrandom!`. A missing backend fails at link time |
+| `no-std-prover` | Enables `prover` and `secret-split` in `no_std`, with zero-knowledge blinding intact. All randomness goes through `getrandom`; targets without an OS entropy source (e.g. wasm runtimes) must register a backend with `getrandom::register_custom_getrandom!`. A missing backend fails at link time |
 | `mock` | Exposes the `mock` module with a non-cryptographic `Mock` implementation for tests |
 
 For verifier-only builds (e.g. on-chain), disable default features.
