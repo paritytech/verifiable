@@ -1,3 +1,5 @@
 /target
 /tests/fixtures/wasm-prover/target
 /tests/fixtures/wasm-prover/Cargo.lock
+/tests/fixtures/wasm-verifier/target
+/tests/fixtures/wasm-verifier/Cargo.lock

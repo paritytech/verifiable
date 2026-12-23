@@ -1,0 +1,18 @@
+[package]
+name = "wasm-verifier-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+verifiable = { path = "../../..", default-features = false, features = ["builder-params"] }
+parity-scale-codec = { version = "3.7.4", default-features = false }
+dlmalloc = { version = "0.2", features = ["global"] }
+
+[profile.release]
+panic = "abort"
+
+[workspace]

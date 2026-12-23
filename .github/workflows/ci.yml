@@ -74,8 +74,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The no-std-prover run includes tests/no_std_prover.rs, which builds a
-      # no_std wasm fixture and executes the prover under the wasmi interpreter.
+      # The no-std-prover run includes tests/no_std_prover.rs and
+      # tests/no_std_verifier.rs, which build no_std wasm fixtures and execute
+      # the prover and the verifier under the wasmi interpreter.
       - run: rustup target add wasm32-unknown-unknown
       - uses: actions/cache@v4
         with:
@@ -84,6 +85,7 @@ jobs:
             ~/.cargo/git
             target
             tests/fixtures/wasm-prover/target
+            tests/fixtures/wasm-verifier/target
           key: test-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked --release --features ${{ env.PRODUCTION_FEATURES }}
       - run: cargo test --locked --release --no-default-features --features ${{ env.NO_STD_PROVER_FEATURES }}

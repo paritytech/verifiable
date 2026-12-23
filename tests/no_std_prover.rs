@@ -17,7 +17,7 @@
 //! Runs in the no-std-prover test configuration (see `[[test]]` in
 //! Cargo.toml) and needs the wasm32-unknown-unknown target installed.
 
-use std::process::Command;
+mod wasm;
 
 use verifiable::{
 	GenerateVerifiable,
@@ -39,42 +39,8 @@ const MESSAGE: &[u8] = b"msg";
 
 const DOMAIN: RingDomainSize = RingDomainSize::Domain11;
 
-fn build_fixture() -> Vec<u8> {
-	let fixture_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/wasm-prover");
-	let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-	let status = Command::new(cargo)
-		.current_dir(fixture_dir)
-		// Host flags and target dir must not leak into the nested wasm build.
-		.env_remove("RUSTFLAGS")
-		.env_remove("CARGO_ENCODED_RUSTFLAGS")
-		.env_remove("CARGO_TARGET_DIR")
-		.args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-		.status()
-		.expect("failed to spawn cargo for the fixture build");
-	assert!(
-		status.success(),
-		"fixture build failed; is the wasm32-unknown-unknown target installed?"
-	);
-	let wasm_path =
-		format!("{fixture_dir}/target/wasm32-unknown-unknown/release/wasm_prover_fixture.wasm");
-	std::fs::read(&wasm_path).unwrap_or_else(|e| panic!("cannot read {wasm_path}: {e}"))
-}
-
-fn instantiate(wasm: &[u8]) -> (wasmi::Store<()>, wasmi::Instance) {
-	let engine = wasmi::Engine::default();
-	let module = wasmi::Module::new(&engine, wasm).expect("fixture is valid wasm");
-	let mut store = wasmi::Store::new(&engine, ());
-	let linker = wasmi::Linker::<()>::new(&engine);
-	let instance = linker
-		.instantiate(&mut store, &module)
-		.expect("fixture needs no imports")
-		.start(&mut store)
-		.expect("fixture start");
-	(store, instance)
-}
-
 fn run_wasm_prover(wasm: &[u8], calls: usize) -> Vec<Vec<u8>> {
-	let (mut store, instance) = instantiate(wasm);
+	let (mut store, instance) = wasm::instantiate(wasm);
 	let prove = instance
 		.get_typed_func::<(), i32>(&store, "prove")
 		.expect("`prove` export");
@@ -127,7 +93,7 @@ fn without_pedersen_proof(proof: &[u8]) -> &[u8] {
 
 #[test]
 fn no_std_wasm_prover_creates_valid_blinded_proofs() {
-	let wasm = build_fixture();
+	let wasm = wasm::build_fixture("wasm-prover");
 	let proofs = run_wasm_prover(&wasm, 2);
 
 	// Identical inputs, different PLONK proofs: blinding is active in no_std.
@@ -157,7 +123,7 @@ fn no_std_wasm_prover_creates_valid_blinded_proofs() {
 // only part of an alias computation that uses randomness.
 #[test]
 fn no_std_secret_multiplication_is_split() {
-	let (mut store, instance) = instantiate(&build_fixture());
+	let (mut store, instance) = wasm::instantiate(&wasm::build_fixture("wasm-prover"));
 	let random_words = instance
 		.get_typed_func::<(), i32>(&store, "alias_random_words")
 		.expect("`alias_random_words` export")
