@@ -1956,8 +1956,9 @@ mod builder_tests {
 		));
 	}
 
-	// The chunks come from storage. A store that fails or gives too few chunks must give an
-	// error, not a panic. The caller can try again, so the failed push must not change the set.
+	// The chunks come from storage. A store that fails or gives a wrong number of chunks must
+	// give an error, not a panic. The caller can try again, so the failed push must not change
+	// the set.
 	#[test]
 	fn push_members_reports_lookup_failure() {
 		let domain_size = RingDomainSize::Domain11;
@@ -1979,6 +1980,14 @@ mod builder_tests {
 			&mut inter,
 			member_keys.iter().copied(),
 			|range| get_many(range.start..range.end - 1),
+		);
+		assert_eq!(result, Err(crate::Error::LookupFailed));
+		assert_eq!(inter, empty_set);
+
+		let result = BandersnatchVrfVerifiable::push_members(
+			&mut inter,
+			member_keys.iter().copied(),
+			|range| get_many(range.start..range.end + 1),
 		);
 		assert_eq!(result, Err(crate::Error::LookupFailed));
 		assert_eq!(inter, empty_set);

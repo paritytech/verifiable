@@ -821,16 +821,8 @@ impl<S: RingSuiteExt> GenerateVerifiable for RingVrfVerifiable<S> {
 			keys.push(pk);
 		}
 		let loader = |range: Range<usize>| {
-			let expected = range.len();
-			let items = lookup(range)
-				.ok()?
-				.into_iter()
-				.map(|c| c.0)
-				.collect::<Vec<_>>();
-			// Guard against a `lookup` that returns the wrong number of chunks: the
-			// backend only `debug_assert`s the length, so in release a mismatch would
-			// reach the MSM and panic. Returning `None` surfaces `Error::LookupFailed`.
-			(items.len() == expected).then_some(items)
+			let chunks = lookup(range).ok()?;
+			Some(chunks.into_iter().map(|chunk| chunk.0).collect::<Vec<_>>())
 		};
 		intermediate
 			.0
