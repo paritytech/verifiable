@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [0.5.1] - Unreleased
 
+### Added
+- `ProverState::members_commitment` gives the commitment of the member list that `open`
+  received. A prover that gets the list from an untrusted node can compare it with the
+  commitment of the verifier before it creates a proof. A node that serves a part of the ring
+  can otherwise learn if the prover is in that part.
+
 ### Fixed
 - `create` and `create_multi_context` return `Error::DecodeError` for a `ProverState` whose
   prover key is of another domain than its `domain_size`. Before, they panicked.

@@ -1956,6 +1956,27 @@ mod builder_tests {
 		));
 	}
 
+	// A node that serves only a part of the ring can learn if the prover is in that part. The
+	// commitment is the only way for the prover to see that before it makes a proof.
+	#[test]
+	fn prover_state_gives_commitment_of_its_list() {
+		let domain_size = RingDomainSize::Domain11;
+		let (_, member_keys) = ring_keys(3);
+		let ring = build_members(member_keys.iter().copied(), domain_size);
+		let open = |list: &[<BandersnatchVrfVerifiable as GenerateVerifiable>::Member]| {
+			BandersnatchVrfVerifiable::open(domain_size, &member_keys[0], list.iter().copied())
+				.unwrap()
+		};
+
+		let state = open(&member_keys);
+		assert_eq!(state.members_commitment(), ring);
+		assert_eq!(encode_and_decode(&state).members_commitment(), ring);
+
+		assert_ne!(open(&member_keys[..2]).members_commitment(), ring);
+		let reordered = [member_keys[0], member_keys[2], member_keys[1]];
+		assert_ne!(open(&reordered).members_commitment(), ring);
+	}
+
 	// The chunks come from storage. A store that fails or gives a wrong number of chunks must
 	// give an error, not a panic. The caller can try again, so the failed push must not change
 	// the set.

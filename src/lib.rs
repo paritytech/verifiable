@@ -268,6 +268,12 @@ pub trait GenerateVerifiable {
 	/// counterpart operation `create` does not utilize this data. It does require knowledge of the
 	/// `Secret` for `member` and as such is practical to conduct on an offline/air-gapped device.
 	///
+	/// This operation does not check that `members_iter` is the group of the verifier. A source
+	/// that gives a part of the group can test the proof against that part, and so learn about
+	/// `member`. If you do not trust the source, get the `Members` value of the verifier from a
+	/// source that you can verify, and compare it before you call `create`. The ring
+	/// implementation gives the value to compare: [`ring::ProverState::members_commitment`].
+	///
 	/// Requires the `prover` feature. The prover paths are heavy and intended for
 	/// off-chain use (wallets, signing services), not for runtime execution.
 	#[cfg(feature = "prover")]

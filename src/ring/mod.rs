@@ -484,6 +484,18 @@ pub struct ProverState<S: RingSuiteExt> {
 
 impl_common_traits!(ProverState<S: RingSuiteExt>);
 
+impl<S: RingSuiteExt> ProverState<S> {
+	/// Commitment to the member list that [`GenerateVerifiable::open`] received.
+	///
+	/// Compare it with the commitment that the verifier uses, before you create a
+	/// proof: see [`GenerateVerifiable::open`]. A decoded state from an untrusted
+	/// source can hold the commitment of another list, so compare on the device
+	/// that calls `open`.
+	pub fn members_commitment(&self) -> MembersCommitment<S> {
+		MembersCommitment(self.prover_key.verifier_key.commitment())
+	}
+}
+
 impl<S: RingSuiteExt> core::fmt::Debug for ProverState<S> {
 	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
 		write!(f, "ProverState")
