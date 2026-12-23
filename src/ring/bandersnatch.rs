@@ -1,15 +1,21 @@
+//! Bandersnatch suite for the [`snark`](super::snark) implementation.
+
 #[cfg(not(feature = "prover"))]
-use crate::ring::make_ring_context;
+use crate::ring::snark::make_ring_context;
 use crate::ring::{
-	Bls12_381Params, RingContext, RingDomainSize, RingSuiteExt, RingVrfVerifiable, VerifierCache,
-	make_canonical_pcs_vk, make_empty_members_set,
+	RingSuite,
+	snark::{
+		Bls12_381Params, RingDomainSize, RingVrfVerifiable, SnarkSuite, VerifierCache,
+		make_canonical_pcs_vk, make_empty_members_set,
+	},
 };
 use alloc::borrow::Cow;
+use ark_vrf::ring::RingContext;
 pub use ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2;
 use spin::Once;
 
 #[cfg(feature = "prover")]
-use crate::ring::{ProverCache, make_ring_setup};
+use crate::ring::snark::{ProverCache, make_ring_setup};
 
 /// Bandersnatch ring VRF Verifiable (BandersnatchSha512Ell2 suite).
 pub type BandersnatchVrfVerifiable = RingVrfVerifiable<BandersnatchSha512Ell2>;
@@ -102,21 +108,15 @@ impl ProverCache<BandersnatchSha512Ell2> for BandersnatchProverCache {
 	}
 }
 
-impl RingSuiteExt for ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2 {
+impl RingSuite for BandersnatchSha512Ell2 {
 	const VRF_INPUT_DOMAIN: &[u8] = b"VerifiableBandersnatchVrfInput";
 
-	const PUBLIC_KEY_SIZE: usize = 32;
-	const MEMBERS_SET_SIZE: usize = 848;
-	const MEMBERS_COMMITMENT_SIZE: usize = 288;
-	const STATIC_CHUNK_SIZE: usize = 96;
-	const SIGNATURE_SIZE: usize = 64;
-	const RING_PROOF_SIZE: usize = 752;
-	const VRF_OUTPUT_SIZE: usize = 32;
+	type PublicKeyBytes = [u8; 32];
+	type SignatureBytes = [u8; 64];
+}
 
+impl SnarkSuite for BandersnatchSha512Ell2 {
 	type CurveParams = Bls12_381Params;
-
-	type PublicKeyBytes = [u8; Self::PUBLIC_KEY_SIZE];
-	type SignatureBytes = [u8; Self::SIGNATURE_SIZE];
 
 	type VerifierCache = BandersnatchVerifierCache;
 
@@ -227,41 +227,52 @@ mod tests {
 		}
 	}
 
-	/// Verify that the size constants in `RingSuiteExt` match actual serialized sizes.
+	/// Verify that the array types in `RingSuite` and the maximum encoded lengths match actual
+	/// serialized sizes. The runtimes store these types, so the sizes must not change.
 	#[test]
 	fn codec_assumptions_check() {
 		use ark_vrf::suites::bandersnatch::BandersnatchSha512Ell2 as S;
 
-		// PUBLIC_KEY_SIZE
+		const PUBLIC_KEY_SIZE: usize = 32;
+		const MEMBERS_SET_SIZE: usize = 848;
+		const MEMBERS_COMMITMENT_SIZE: usize = 288;
+		const STATIC_CHUNK_SIZE: usize = 96;
+		const SIGNATURE_SIZE: usize = 64;
+
+		// PublicKeyBytes
 		let secret = BandersnatchVrfVerifiable::new_secret([0u8; 32]);
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
 		let internal =
 			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
-		assert_eq!(internal.compressed_size(), S::PUBLIC_KEY_SIZE);
+		assert_eq!(internal.compressed_size(), PUBLIC_KEY_SIZE);
+		assert_eq!(public.len(), PUBLIC_KEY_SIZE);
 
-		// MEMBERS_SET_SIZE (uncompressed, TRUSTED_SOURCE encoding)
+		// MembersSet (uncompressed, TRUSTED_SOURCE encoding)
 		let members_set = BandersnatchVrfVerifiable::start_members(RingDomainSize::Domain11);
-		assert_eq!(members_set.uncompressed_size(), S::MEMBERS_SET_SIZE);
-		assert_eq!(MembersSet::max_encoded_len(), S::MEMBERS_SET_SIZE);
+		assert_eq!(members_set.uncompressed_size(), MEMBERS_SET_SIZE);
+		assert_eq!(MembersSet::max_encoded_len(), MEMBERS_SET_SIZE);
 
-		// MEMBERS_COMMITMENT_SIZE (uncompressed, TRUSTED_SOURCE encoding)
+		// MembersCommitment (uncompressed, TRUSTED_SOURCE encoding)
 		let commitment = BandersnatchVrfVerifiable::finish_members(members_set);
-		assert_eq!(commitment.uncompressed_size(), S::MEMBERS_COMMITMENT_SIZE);
+		assert_eq!(commitment.uncompressed_size(), MEMBERS_COMMITMENT_SIZE);
 		assert_eq!(
 			MembersCommitment::max_encoded_len(),
-			S::MEMBERS_COMMITMENT_SIZE
+			MEMBERS_COMMITMENT_SIZE
 		);
 
-		// STATIC_CHUNK_SIZE (uncompressed, TRUSTED_SOURCE encoding)
+		// StaticChunk (uncompressed, TRUSTED_SOURCE encoding)
 		let (_, builder_params) = start_members_from_params(RingDomainSize::Domain11);
 		let chunks: Vec<_> = (&builder_params).lookup(0..1).unwrap();
 		let chunk: StaticChunk = crate::ring::StaticChunk(chunks[0]);
-		assert_eq!(chunk.uncompressed_size(), S::STATIC_CHUNK_SIZE);
-		assert_eq!(StaticChunk::max_encoded_len(), S::STATIC_CHUNK_SIZE);
+		assert_eq!(chunk.uncompressed_size(), STATIC_CHUNK_SIZE);
+		assert_eq!(StaticChunk::max_encoded_len(), STATIC_CHUNK_SIZE);
 
-		// SIGNATURE_SIZE
+		// SignatureBytes
 		let signature = BandersnatchVrfVerifiable::sign(&secret, b"test").unwrap();
-		assert_eq!(signature.len(), S::SIGNATURE_SIZE);
+		let internal =
+			ark_vrf::thin::Proof::<S>::deserialize_compressed(signature.as_ref()).unwrap();
+		assert_eq!(internal.compressed_size(), SIGNATURE_SIZE);
+		assert_eq!(signature.len(), SIGNATURE_SIZE);
 	}
 
 	/// The cached empty-ring members set must be indistinguishable from a fresh
@@ -309,11 +320,10 @@ mod tests {
 		assert_eq!(canonical.tau_in_g2, pcs_params.powers_in_g2[1]);
 	}
 
-	/// Verify that proof sizes match the `RingSuiteExt` size constants.
+	/// Verify that proof sizes match the `SnarkSuite` size constants.
 	#[cfg(feature = "prover")]
 	#[test]
 	fn proof_size_check() {
-		use ark_serialize::Compress;
 		type S = BandersnatchSha512Ell2;
 
 		let secrets: Vec<_> = (0..3)
@@ -331,18 +341,17 @@ mod tests {
 		)
 		.unwrap();
 
-		// Single context: verify raw bytes match RING_PROOF_SIZE + 1 + VRF_OUTPUT_SIZE
+		// Single context: verify raw bytes match ring proof + 1 + one output
 		let (proof, _) =
 			BandersnatchVrfVerifiable::create(commitment.clone(), &secrets[0], b"ctx", b"msg")
 				.unwrap();
 		assert_eq!(proof.len(), ring_signature_size::<S>(1));
 
-		// Deserialize and verify serialized_size matches the raw length
-		let signature =
-			crate::ring::RingVrfSignature::<S>::deserialize_compressed(proof.as_slice()).unwrap();
-		assert_eq!(signature.serialized_size(Compress::Yes), proof.len());
+		// The decoder reads all the bytes, and the encoder gives the same ones.
+		let signature = crate::ring::snark::RingVrfSignature::<S>::decode(&proof).unwrap();
+		assert_eq!(signature.encode().unwrap(), proof.to_vec());
 
-		// Multi context (3): verify the size scales with VRF_OUTPUT_SIZE per context
+		// Multi context (3): verify the size scales with one output per context
 		let contexts: Vec<&[u8]> = vec![b"a", b"b", b"c"];
 		let (proof_multi, _) = BandersnatchVrfVerifiable::create_multi_context(
 			commitment,
@@ -422,7 +431,8 @@ mod builder_tests {
 	use parity_scale_codec::{Decode, Encode};
 
 	use tests::{
-		MembersCommitment, MembersSet, bandersnatch_ring_setup, start_members_from_params,
+		MembersCommitment, MembersSet, StaticChunk, bandersnatch_ring_setup,
+		start_members_from_params,
 	};
 
 	/// Macro to generate test functions for all implemented domain sizes.
@@ -556,10 +566,7 @@ mod builder_tests {
 		let public = BandersnatchVrfVerifiable::member_from_secret(&secret);
 		let internal =
 			PublicKey::<BandersnatchSha512Ell2>::deserialize_compressed(public.as_ref()).unwrap();
-		assert_eq!(
-			internal.compressed_size(),
-			<BandersnatchSha512Ell2 as RingSuiteExt>::PUBLIC_KEY_SIZE
-		);
+		assert_eq!(internal.compressed_size(), public.len());
 
 		let members = BandersnatchVrfVerifiable::start_members(domain_size);
 		assert_eq!(members.uncompressed_size(), MembersSet::max_encoded_len());
@@ -1412,11 +1419,11 @@ mod builder_tests {
 	#[test]
 	fn decode_bogus_commitment_fails() {
 		// x = 1, y = 0: not on the curve (y^2 = 0 != x^3 + 4).
-		let mut bad_bytes = vec![0u8; BandersnatchSha512Ell2::MEMBERS_COMMITMENT_SIZE];
+		let mut bad_bytes = vec![0u8; MembersCommitment::max_encoded_len()];
 		bad_bytes[0] = 1;
 		assert!(MembersCommitment::decode(&mut &bad_bytes[..]).is_err());
 
-		let zero_bytes = vec![0u8; BandersnatchSha512Ell2::MEMBERS_COMMITMENT_SIZE];
+		let zero_bytes = vec![0u8; MembersCommitment::max_encoded_len()];
 		let identity_members = MembersCommitment::decode(&mut &zero_bytes[..]).unwrap();
 
 		let domain_size = RingDomainSize::Domain11;
@@ -1464,7 +1471,7 @@ mod builder_tests {
 		use crate::ring::DecodeUnchecked;
 
 		// x = 1, y = 0: not on the curve (y^2 = 0 != x^3 + 4).
-		let mut bad_bytes = vec![0u8; BandersnatchSha512Ell2::MEMBERS_COMMITMENT_SIZE];
+		let mut bad_bytes = vec![0u8; MembersCommitment::max_encoded_len()];
 		bad_bytes[0] = 1;
 
 		// Validated path still rejects (sanity).
@@ -1492,7 +1499,7 @@ mod builder_tests {
 		)
 		.unwrap();
 
-		let last_point = state.encoded_size() - BandersnatchSha512Ell2::STATIC_CHUNK_SIZE;
+		let last_point = state.encoded_size() - StaticChunk::max_encoded_len();
 		assert_off_curve_point_rejected(&chunks[0], 0);
 		assert_off_curve_point_rejected(&members, 0);
 		assert_off_curve_point_rejected(&members_set, 0);
@@ -1507,7 +1514,7 @@ mod builder_tests {
 		type G1Affine = ark_vrf::ring::G1Affine<BandersnatchSha512Ell2>;
 
 		let mut bytes = value.encode();
-		let point_bytes = &mut bytes[point_offset..][..BandersnatchSha512Ell2::STATIC_CHUNK_SIZE];
+		let point_bytes = &mut bytes[point_offset..][..StaticChunk::max_encoded_len()];
 		let point = G1Affine::deserialize_uncompressed(&*point_bytes).unwrap();
 		// An isomorphism to the curve y^2 = x^3 + 256, so the order stays the same.
 		let off_curve = G1Affine::new_unchecked(
@@ -1524,6 +1531,40 @@ mod builder_tests {
 			"{} accepts a point off the curve",
 			core::any::type_name::<T>(),
 		);
+	}
+
+	// The sum of an output and a point of low order has another hash. Without the subgroup
+	// check, a member could use it to get a second alias in one context.
+	#[test]
+	fn validate_rejects_output_outside_subgroup() {
+		type S = BandersnatchSha512Ell2;
+
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let commitment = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[0],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+		let (proof, _) =
+			BandersnatchVrfVerifiable::create(commitment, &secrets[0], b"ctx", b"msg").unwrap();
+
+		let signature = crate::ring::snark::RingVrfSignature::<S>::decode(&proof).unwrap();
+		let output = signature.outputs[0].into_affine();
+		// The sum with (0, -1), the point of order 2.
+		let outside = ark_vrf::AffinePoint::<S>::new_unchecked(-output.x, -output.y);
+		assert!(outside.is_on_curve());
+		let mut bytes = proof.into_inner();
+		outside
+			.serialize_compressed(&mut bytes[crate::ring::ring_signature_size::<S>(0)..])
+			.unwrap();
+		let proof = bytes.try_into().unwrap();
+
+		let result =
+			BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg");
+		assert_eq!(result, Err(crate::Error::DecodeError));
 	}
 
 	// A proof with trailing garbage bytes must not be accepted, otherwise the same
@@ -1676,7 +1717,7 @@ mod builder_tests {
 		let attacker_setup = RingSetup::<S>::from_seed_insecure(ring_size, [0xAB; 32]);
 		let pks: Vec<_> = member_keys
 			.iter()
-			.map(|m| crate::ring::decode_member::<S>(m.as_ref()).unwrap())
+			.map(|m| crate::ring::snark::decode_member::<S>(m.as_ref()).unwrap())
 			.collect();
 
 		// Attacker root: same members, but the commitment is for the attacker SRS.
@@ -1694,7 +1735,7 @@ mod builder_tests {
 		let prover_key = attacker_setup.prover_key(&pks).unwrap();
 		let ring_prover = ark_vrf::ring::RingContext::<S>::new_insecure(ring_size)
 			.into_ring_prover(prover_key, prover_idx);
-		let input_msg = [<S as RingSuiteExt>::VRF_INPUT_DOMAIN, context].concat();
+		let input_msg = [<S as RingSuite>::VRF_INPUT_DOMAIN, context].concat();
 		let input = ark_vrf::Input::<S>::new(&input_msg).unwrap();
 		let output = secrets[prover_idx].output(input);
 		let io = ark_vrf::IoPair { input, output };
@@ -1702,14 +1743,12 @@ mod builder_tests {
 
 		let mut outputs = crate::ContextVec::new();
 		outputs.push(output);
-		let signature = crate::ring::RingVrfSignature::<S> {
-			outputs: crate::ring::RingVrfOutputs(outputs),
+		let signature = crate::ring::snark::RingVrfSignature::<S> {
+			outputs,
 			proof: ring_proof,
 		};
-		let mut buf = Vec::new();
-		signature.serialize_compressed(&mut buf).unwrap();
 		let attacker_proof: <BandersnatchVrfVerifiable as GenerateVerifiable>::Proof =
-			bounded_collections::BoundedVec::try_from(buf).unwrap();
+			signature.encode().unwrap().try_into().unwrap();
 
 		// The foreign-SRS root is rejected at the pairing check, for both the
 		// single and batch verification paths.
@@ -1956,6 +1995,118 @@ mod builder_tests {
 		outside_ring.prover_idx =
 			RingDomainSize::Domain11.max_ring_size::<BandersnatchSha512Ell2>() as u32;
 		assert_eq!(create(outside_ring), Err(crate::Error::NotInRing));
+	}
+
+	type ProverKey = ark_vrf::ring::RingProverKey<BandersnatchSha512Ell2>;
+
+	/// Results of `create` and `validate` for a state of the second of three members, after a
+	/// change of its prover key.
+	fn create_with_changed_key(change: impl Fn(&mut ProverKey)) -> Result<(), crate::Error> {
+		let domain_size = RingDomainSize::Domain11;
+		let (secrets, member_keys) = ring_keys(3);
+		let members = build_members(member_keys.iter().copied(), domain_size);
+		let mut state = BandersnatchVrfVerifiable::open(
+			domain_size,
+			&member_keys[1],
+			member_keys.iter().copied(),
+		)
+		.unwrap();
+		change(&mut state.prover_key);
+		let state = encode_and_decode(&state);
+		let (proof, _) = BandersnatchVrfVerifiable::create(state, &secrets[1], b"ctx", b"msg")?;
+		BandersnatchVrfVerifiable::validate(domain_size, &proof, &members, b"ctx", b"msg")?;
+		Ok(())
+	}
+
+	// A signer can get its state from another device, and `Decode` does not check that the parts
+	// of a prover key fit each other. The ring backend panics on each of these keys.
+	#[test]
+	fn create_does_not_use_damaged_columns() {
+		let changes: [fn(&mut ProverKey); 6] = [
+			|key| key.fixed_columns.ring_selector.payload_len -= 1,
+			|key| key.fixed_columns.ring_selector.payload_len = usize::MAX,
+			|key| key.fixed_columns.ring_selector.evals.evals[1] = 0u8.into(),
+			|key| key.fixed_columns.points.xs.evals_4x.evals[1] = 0u8.into(),
+			|key| {
+				let points = &mut key.fixed_columns.points;
+				points.xs.evals_4x = points.xs.evals.clone();
+			},
+			|key| {
+				let polynomial = &mut key.fixed_columns.points.ys.poly;
+				polynomial.coeffs.resize(1 << 13, 1u8.into());
+			},
+		];
+		for (index, change) in changes.iter().enumerate() {
+			assert_eq!(create_with_changed_key(change), Ok(()), "change {index}");
+		}
+	}
+
+	// With a commit key of its choice, the device that gives the state can read the position of the
+	// prover from the commitments of the proof. A short commit key also makes the backend panic.
+	#[test]
+	fn create_rejects_commit_key_of_another_setup() {
+		type CommitKey = Vec<ark_vrf::ring::G1Affine<BandersnatchSha512Ell2>>;
+		let changes: [fn(&mut CommitKey); 2] =
+			[|powers| powers.swap(0, 1), |powers| powers.truncate(2)];
+		for change in changes {
+			let result = create_with_changed_key(|key| {
+				let mut bytes = vec![];
+				key.pcs_ck
+					.monomial
+					.serialize_uncompressed(&mut bytes)
+					.unwrap();
+				let mut powers = CommitKey::deserialize_uncompressed_unchecked(&bytes[..]).unwrap();
+				change(&mut powers);
+				bytes.clear();
+				powers.serialize_uncompressed(&mut bytes).unwrap();
+				key.pcs_ck.monomial =
+					CanonicalDeserialize::deserialize_uncompressed_unchecked(&bytes[..]).unwrap();
+			});
+			assert_eq!(result, Err(crate::Error::DecodeError));
+		}
+	}
+
+	// The columns are rebuilt from the coordinates of the ring keys. The backend panics on the
+	// identity. With the other changes, the caller would get a proof that is not valid.
+	#[test]
+	fn create_rejects_damaged_ring_keys() {
+		fn set_key(key: &mut ProverKey, position: usize, x: u8, y: u8) {
+			key.fixed_columns.points.xs.evals.evals[position] = x.into();
+			key.fixed_columns.points.ys.evals.evals[position] = y.into();
+		}
+		let changes: [fn(&mut ProverKey); 6] = [
+			|key| set_key(key, 0, 0, 1),
+			|key| set_key(key, 1, 0, 1),
+			|key| set_key(key, 0, 1, 1),
+			|key| set_key(key, 1, 1, 1),
+			|key| key.fixed_columns.points.xs.evals.evals.truncate(1),
+			|key| key.fixed_columns.points.ys.evals.evals.truncate(1),
+		];
+		for (index, change) in changes.iter().enumerate() {
+			let result = create_with_changed_key(change);
+			assert_eq!(result, Err(crate::Error::DecodeError), "change {index}");
+		}
+	}
+
+	// The backend panics on a key of the prover that cancels the accumulator base. With the key of
+	// another member at that position, the proof is not valid and names the prover.
+	#[test]
+	fn create_rejects_key_of_another_prover() {
+		let changes: [fn(&mut ProverKey); 2] = [
+			|key| {
+				let base = <BandersnatchSha512Ell2 as ark_vrf::ring::RingSuite>::ACCUMULATOR_BASE;
+				key.fixed_columns.points.xs.evals.evals[1] = -base.x;
+				key.fixed_columns.points.ys.evals.evals[1] = base.y;
+			},
+			|key| {
+				key.fixed_columns.points.xs.evals.evals.swap(0, 1);
+				key.fixed_columns.points.ys.evals.evals.swap(0, 1);
+			},
+		];
+		for change in changes {
+			let result = create_with_changed_key(change);
+			assert_eq!(result, Err(crate::Error::NotInRing));
+		}
 	}
 
 	// Another error or another position would hide from the caller that its key is not in

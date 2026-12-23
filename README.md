@@ -32,13 +32,26 @@ The [`Verifiable`] trait defines the full API:
 A [`Receipt`] convenience type bundles a proof with its alias and message for
 the common single-context workflow.
 
-## Implementation
+## Implementations
 
-The provided implementation uses the Bandersnatch curve (BLS12-381 pairing)
-via [`ark-vrf`](https://github.com/davxy/ark-vrf):
+There are two ring VRF implementations. Each is generic over the suite (the curve), and
+each has one suite. A key, a proof or an alias of one is not valid in the other.
 
-- `RingVrfVerifiable<S>` -- generic over any `RingSuiteExt` suite
-- `BandersnatchVrfVerifiable` -- concrete type alias for the Bandersnatch suite
+| | `ring::snark` | `ring::oom` |
+|---|---|---|
+| Generic type | `RingVrfVerifiable<S: SnarkSuite>` | `OomVrfVerifiable<S: OomSuite, MaxMembers>` |
+| Suite | `ring::bandersnatch` | `ring::decaf448` |
+| Type for the suite | `BandersnatchVrfVerifiable` | `Decaf448VrfVerifiable<MaxMembers>` |
+| Membership proof | SNARK | One-out-of-many proof |
+| Trusted setup | KZG (Zcash ceremony) | None |
+| `Members` | Commitment of constant size | List of the keys, 56 bytes each |
+| Validation time | About the same for each ring size | Grows with the number of members |
+| Feature | Always on | `oom` |
+
+### Bandersnatch
+
+This implementation uses the Bandersnatch curve (BLS12-381 pairing)
+via [`ark-vrf`](https://github.com/davxy/ark-vrf).
 
 Ring capacity is configured via `RingDomainSize` (2^11, 2^12, or 2^16),
 supporting up to 16127 members.
@@ -49,6 +62,19 @@ have to hedge the key. With the `prover` feature, plain signatures also hedge
 their nonces. Verifier-only builds have no random source, so their plain
 signatures are deterministic.
 
+### Decaf448
+
+This implementation uses the Decaf448 group via
+[`vrf-ad-decaf448`](https://github.com/davxy/vrf-ad), which has no audit.
+`Decaf448VrfVerifiable<MaxMembers>` accepts up to `MaxMembers` members, 1024 by
+default.
+
+Each validation decodes and reads all the keys. A proof has 1153 bytes plus 56
+for each context for 16 members, and 1825 plus 56 for each context for 1024.
+Each proof binds a random salt, so two proofs with no contexts on one message
+are not linkable. The plain signatures are deterministic. The time of `create`
+depends on the position of the prover in the ring.
+
 ## Features
 
 | Feature | Description |
@@ -58,6 +84,7 @@ signatures are deterministic.
 | `secret-split` | Side-channel-resistant secret scalar multiplication (masks the secret before EC multiplication). The masks come from `getrandom`. Enabled by `std` and `no-std-prover` |
 | `builder-params` | Includes precomputed ring builder params for building ring commitments |
 | `no-std-prover` | Enables `prover` and `secret-split` in `no_std`, with zero-knowledge blinding intact. All randomness goes through `getrandom`; targets without an OS entropy source (e.g. wasm runtimes) must register a backend with `getrandom::register_custom_getrandom!`. A missing backend fails at link time |
+| `oom` | Adds the `ring::oom` implementation and its suite `ring::decaf448` |
 | `mock` | Exposes the `mock` module with a non-cryptographic `Mock` implementation for tests |
 
 For verifier-only builds (e.g. on-chain), disable default features.

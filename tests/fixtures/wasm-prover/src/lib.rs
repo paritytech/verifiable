@@ -11,7 +11,9 @@ extern crate alloc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use verifiable::{
-	ring::{bandersnatch::BandersnatchVrfVerifiable, RingDomainSize},
+	ring::{
+		bandersnatch::BandersnatchVrfVerifiable, decaf448::Decaf448VrfVerifiable, RingDomainSize,
+	},
 	GenerateVerifiable,
 };
 
@@ -58,7 +60,29 @@ pub extern "C" fn prove() -> i32 {
 		Ok(commitment) => commitment,
 		Err(_) => return -1,
 	};
-	let (proof, _alias) = match BandersnatchVrfVerifiable::create(commitment, &secret, b"ctx", b"msg")
+	let (proof, _alias) =
+		match BandersnatchVrfVerifiable::create(commitment, &secret, b"ctx", b"msg") {
+			Ok(result) => result,
+			Err(_) => return -2,
+		};
+	let out = unsafe { &mut *core::ptr::addr_of_mut!(OUT) };
+	if proof.len() > out.len() {
+		return -3;
+	}
+	out[..proof.len()].copy_from_slice(proof.as_slice());
+	proof.len() as i32
+}
+
+/// Like `prove`, with the Decaf448 backend.
+#[no_mangle]
+pub extern "C" fn prove_oom() -> i32 {
+	let secret = <Decaf448VrfVerifiable>::new_secret([0u8; 32]);
+	let member = <Decaf448VrfVerifiable>::member_from_secret(&secret);
+	let commitment = match <Decaf448VrfVerifiable>::open((), &member, [member].into_iter()) {
+		Ok(commitment) => commitment,
+		Err(_) => return -1,
+	};
+	let (proof, _alias) = match <Decaf448VrfVerifiable>::create(commitment, &secret, b"ctx", b"msg")
 	{
 		Ok(result) => result,
 		Err(_) => return -2,

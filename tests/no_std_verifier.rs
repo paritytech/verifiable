@@ -17,6 +17,8 @@ fn verifier_gives_correct_results_in_wasm() {
 		"validates_batch",
 		"verifies_signature",
 		"builds_ring",
+		"validates_oom_proofs",
+		"verifies_oom_signature",
 	] {
 		let correct = instance
 			.get_typed_func::<(), i32>(&store, operation)

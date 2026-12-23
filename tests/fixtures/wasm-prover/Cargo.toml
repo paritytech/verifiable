@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-verifiable = { path = "../../..", default-features = false, features = ["no-std-prover"] }
+verifiable = { path = "../../..", default-features = false, features = ["no-std-prover", "oom"] }
 getrandom = { version = "0.2", default-features = false, features = ["custom"] }
 dlmalloc = { version = "0.2", features = ["global"] }
 

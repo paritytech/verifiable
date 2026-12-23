@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `oom` feature with a second implementation, `ring::oom::OomVrfVerifiable`, and its Decaf448 suite,
+  `ring::decaf448::Decaf448VrfVerifiable`. It has a one-out-of-many membership proof, which needs no
+  trusted setup, but `Members` is the list of the keys, and the time of a validation grows with it.
+- `DecodeUnchecked` for `()` without the `mock` feature.
+
+### Changed
+- The SNARK implementation is now in `ring::snark`. `ring` exports its items again, so the old paths
+  are valid, and the encodings are the same.
+- `RingSuiteExt` is now `SnarkSuite`. `ring::RingSuiteExt` is an alias of it.
+- **Breaking:** `VRF_INPUT_DOMAIN`, `PublicKeyBytes` and `SignatureBytes` moved from `SnarkSuite` to
+  its new supertrait `ring::RingSuite`. A suite must implement both traits. Code that only has
+  `RingSuiteExt` as a bound does not change.
+- **Breaking:** `SnarkSuite` has no size constants. The types of the suite give the sizes, so
+  `ring_signature_size` is not a `const fn` now. The sizes are the same.
+- `FixedBytes` requires `Ord`.
+- The paths of the SNARK types in the metadata of a runtime change from `verifiable::ring` to
+  `verifiable::ring::snark`.
+
+### Fixed
+- `create` and `create_multi_context` of the SNARK implementation use only the ring keys from the
+  prover key of a `ProverState`, and rebuild its columns. They return `Error::DecodeError` for
+  invalid ring keys and for a commit key of another setup. Before, a damaged state could cause a
+  panic, and the proof for a state with a chosen commit key could reveal the prover.
+- `create` and `create_multi_context` of the SNARK implementation return `Error::NotInRing` if the
+  secret is not the one of the member that `open` received, as the other implementations do. Before,
+  they returned a proof that is not valid, or panicked for some ring keys.
+
 ## [0.5.1] - Unreleased
 
 ### Added

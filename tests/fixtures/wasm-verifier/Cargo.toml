@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-verifiable = { path = "../../..", default-features = false, features = ["builder-params"] }
+verifiable = { path = "../../..", default-features = false, features = ["builder-params", "oom"] }
 parity-scale-codec = { version = "3.7.4", default-features = false }
 dlmalloc = { version = "0.2", features = ["global"] }
 
